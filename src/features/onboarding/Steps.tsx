@@ -1,0 +1,666 @@
+'use client';
+
+import { useState } from 'react';
+
+import { Icon } from '@/components/Icon';
+import {
+  checkPromo,
+  errorMessage,
+  type PromoCheck,
+  registerMerchant,
+  subscribeMerchant,
+} from '@/features/onboarding/api';
+import {
+  CATEGORY_FEE,
+  type Category,
+  DEMO_OTP,
+  GOVERNORATES,
+  type MerchantPackage,
+  PAY_METHODS,
+  type PayMethod,
+  recommendedPackage,
+} from '@/features/onboarding/constants';
+import { DateLong, Field, NavButtons } from '@/features/onboarding/parts';
+import { type DocKey, useOnboarding } from '@/features/onboarding/store';
+import { fmt, parseDay } from '@/lib/format';
+
+type Errors = Record<string, string>;
+
+const without = (e: Errors, key: string) => Object.fromEntries(Object.entries(e).filter(([k]) => k !== key));
+type StepProps = { toast: (m: string) => void };
+
+function Head({ n, title, text }: { n: number; title: string; text: React.ReactNode }) {
+  return (
+    <div className="onbh">
+      <span className="eyebrow">الخطوة {n} من 8</span>
+      <h2>{title}</h2>
+      <p>{text}</p>
+    </div>
+  );
+}
+
+function validateAccount(a: ReturnType<typeof useOnboarding.getState>['acct']): Errors {
+  const e: Errors = {};
+  if (a.name.trim().split(/\s+/).length < 2) e.o_name = 'اكتب اسمك الأول واسم العيلة';
+  if (!/^01[0125]\d{8}$/.test(a.phone.replace(/\s/g, '')))
+    e.o_phone = 'رقم الموبايل لازم يبدأ بـ 010 أو 011 أو 012 أو 015 ويكون 11 رقم';
+  if (!/^\S+@\S+\.\S+$/.test(a.email)) e.o_email = 'البريد مش صحيح';
+  if (a.pw.length < 8) e.o_pw = 'كلمة السر لازم 8 حروف على الأقل';
+  return e;
+}
+
+/* ---------- 1 · account ---------- */
+export function StepAccount({ toast }: StepProps) {
+  const a = useOnboarding((s) => s.acct);
+  const { setAcct, set } = useOnboarding.getState();
+  const [err, setErr] = useState<Errors>({});
+  const [otp, setOtp] = useState('');
+
+  const sendOtp = () => {
+    const e = validateAccount(a);
+    setErr(e);
+    if (Object.keys(e).length) return;
+    setAcct({ otpSent: true });
+    setOtp('');
+    toast('اتبعت كود التحقق في رسالة (تجريبي)');
+  };
+  const confirmOtp = () => {
+    if (otp !== DEMO_OTP) {
+      setErr({ o_otp: 'الكود غلط · جرّب تاني' });
+      return;
+    }
+    setErr({});
+    setAcct({ verified: true });
+    toast('الموبايل اتأكّد');
+  };
+  const next = () => {
+    const e = validateAccount(a);
+    if (!a.terms) e.terms = 'لازم توافق على الشروط';
+    setErr(e);
+    if (Object.keys(e).length) return;
+    set({ step: 2 });
+  };
+
+  return (
+    <>
+      <Head n={1} title="اعمل حسابك" text="هنستخدم الموبايل للتحقق وللتواصل بخصوص الطلبات والتسويات." />
+      <div className="fgrid">
+        <Field
+          id="o_name"
+          label="اسمك بالكامل"
+          value={a.name}
+          onChange={(name) => setAcct({ name })}
+          error={err.o_name}
+        />
+        <Field
+          id="o_phone"
+          label="رقم الموبايل"
+          value={a.phone}
+          onChange={(phone) => setAcct({ phone, otpSent: false, verified: false })}
+          error={err.o_phone}
+          ltr
+          inputMode="tel"
+          placeholder="01xxxxxxxxx"
+          hint="رقم مصري 11 رقم"
+          disabled={a.verified}
+        />
+        <Field
+          id="o_email"
+          label="البريد الإلكتروني"
+          value={a.email}
+          onChange={(email) => setAcct({ email })}
+          error={err.o_email}
+          ltr
+          type="email"
+        />
+        <Field
+          id="o_pw"
+          label="كلمة السر"
+          value={a.pw}
+          onChange={(pw) => setAcct({ pw })}
+          error={err.o_pw}
+          type="password"
+          hint="8 حروف على الأقل"
+        />
+      </div>
+
+      {a.verified ? (
+        <div className="okline">
+          <Icon name="check" />
+          الموبايل <span className="num">{a.phone}</span> اتأكّد
+        </div>
+      ) : a.otpSent ? (
+        <div className="otp">
+          <label htmlFor="o_otp">اكتب الكود اللي وصلك في رسالة</label>
+          <div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
+            <input
+              id="o_otp"
+              className="ltr otpin"
+              dir="ltr"
+              maxLength={4}
+              inputMode="numeric"
+              value={otp}
+              onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
+              onKeyDown={(e) => e.key === 'Enter' && confirmOtp()}
+              aria-describedby="otph"
+            />
+            <button type="button" className="wb s" onClick={confirmOtp}>
+              تأكيد
+            </button>
+          </div>
+          <div className={`h ${err.o_otp ? 'err' : ''}`} id="otph">
+            {err.o_otp ?? (
+              <>
+                الكود التجريبي: <b className="num">{DEMO_OTP}</b> ·{' '}
+                <button type="button" className="lnk" onClick={sendOtp}>
+                  ابعت تاني
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      ) : (
+        <button type="button" className="wb s" onClick={sendOtp}>
+          <Icon name="phone" />
+          ابعت كود التحقق
+        </button>
+      )}
+
+      <label className="chk">
+        <input
+          type="checkbox"
+          checked={a.terms}
+          onChange={(e) => {
+            setAcct({ terms: e.target.checked });
+            setErr((e) => without(e, 'terms'));
+          }}
+        />{' '}
+        موافق على شروط بيع التجار وسياسة الخصوصية (تجريبي)
+      </label>
+      {err.terms ? <div className="h err">{err.terms}</div> : null}
+
+      <NavButtons onNext={next} label="التالي: بيانات النشاط" disabled={!a.verified} />
+    </>
+  );
+}
+
+/* ---------- 2 · business ---------- */
+const IBAN_SAMPLE = 'EG38 0019 0005 0000 0000 2631 8000 2';
+
+export function StepBusiness({ toast, categories }: StepProps & { categories: Category[] }) {
+  const b = useOnboarding((s) => s.biz);
+  const docs = useOnboarding((s) => s.docs);
+  const registered = useOnboarding((s) => !!s.merchant);
+  const { setBiz, set, toggleDoc } = useOnboarding.getState();
+  const [err, setErr] = useState<Errors>({});
+  const [busy, setBusy] = useState(false);
+  const docList: [DocKey, string, boolean][] = [
+    ['nid', 'بطاقة الرقم القومي', true],
+    ['tax', 'البطاقة الضريبية', true],
+    ['cr', 'السجل التجاري', b.kind === 'co'],
+  ];
+
+  const next = async () => {
+    if (registered) {
+      set({ step: 3 });
+      return;
+    }
+    const e: Errors = {};
+    if (b.store.trim().length < 3) e.o_store = 'اكتب اسم المتجر';
+    if (!/^\d{14}$/.test(b.nid)) e.o_nid = 'الرقم القومي 14 رقم';
+    if (!/^\d{9}$/.test(b.tax.replace(/-/g, ''))) e.o_tax = 'رقم البطاقة الضريبية 9 أرقام';
+    if (b.kind === 'co' && !/^\d{4,}$/.test(b.cr)) e.o_cr = 'اكتب رقم السجل التجاري';
+    if (b.acct.trim().length < 5) e.o_acct = 'اكتب بيانات استلام التسويات';
+    const need: DocKey[] = b.kind === 'co' ? ['nid', 'tax', 'cr'] : ['nid', 'tax'];
+    for (const k of need) if (!docs[k]) e[`d_${k}`] = '1';
+    if (need.some((k) => !docs[k])) e.docs = 'ارفع المستندات المطلوبة';
+    setErr(e);
+    if (Object.keys(e).length) {
+      toast('في بيانات ناقصة · راجع الحقول المعلّمة');
+      return;
+    }
+    setBusy(true);
+    try {
+      const merchant = await registerMerchant(useOnboarding.getState());
+      set({ merchant, step: 3 });
+      toast('بياناتك اتبعتت للمراجعة · ظاهرة دلوقتي في لوحة الإدارة');
+    } catch (ex) {
+      toast(errorMessage(ex));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <Head
+        n={2}
+        title="بيانات نشاطك"
+        text="البيانات دي بتظهر لفريق بياعين للتحقق. اسم المتجر بس اللي بيظهر للعملاء."
+      />
+      {registered ? (
+        <div className="note ok" style={{ marginBottom: 14 }}>
+          <b>بياناتك اتبعتت للمراجعة.</b> لو محتاج تعدّل حاجة، كلّم دعم التجار.
+        </div>
+      ) : null}
+      <fieldset disabled={registered} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+        <div className="fgrid">
+          <Field
+            id="o_store"
+            label="اسم المتجر (بيظهر للعملاء)"
+            value={b.store}
+            onChange={(store) => setBiz({ store })}
+            error={err.o_store}
+          />
+          <div className="fl">
+            <label>نوع النشاط</label>
+            <div className="seg wide" role="group">
+              {(
+                [
+                  ['ind', 'فرد / نشاط منزلي'],
+                  ['co', 'شركة'],
+                ] as const
+              ).map(([k, l]) => (
+                <button
+                  key={k}
+                  type="button"
+                  className={b.kind === k ? 'on' : ''}
+                  aria-pressed={b.kind === k}
+                  onClick={() => setBiz({ kind: k })}>
+                  {l}
+                </button>
+              ))}
+            </div>
+          </div>
+          <Field
+            id="o_nid"
+            label="الرقم القومي"
+            value={b.nid}
+            onChange={(nid) => setBiz({ nid: nid.replace(/\D/g, '') })}
+            error={err.o_nid}
+            ltr
+            inputMode="numeric"
+            placeholder="14 رقم"
+          />
+          <Field
+            id="o_tax"
+            label="رقم البطاقة الضريبية"
+            value={b.tax}
+            onChange={(tax) => setBiz({ tax: tax.replace(/[^\d-]/g, '') })}
+            error={err.o_tax}
+            ltr
+            inputMode="numeric"
+            placeholder="9 أرقام"
+          />
+          {b.kind === 'co' ? (
+            <Field
+              id="o_cr"
+              label="رقم السجل التجاري"
+              value={b.cr}
+              onChange={(cr) => setBiz({ cr: cr.replace(/\D/g, '') })}
+              error={err.o_cr}
+              ltr
+              inputMode="numeric"
+            />
+          ) : null}
+          <div className="fl">
+            <label htmlFor="o_cat">القسم الأساسي</label>
+            <select id="o_cat" value={b.cat} onChange={(e) => setBiz({ cat: e.target.value })}>
+              {categories.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+            <div className="h">
+              رسوم السوق على القسم ده: <b className="num">{CATEGORY_FEE[b.cat] ?? 10}%</b> من كل بيعة
+            </div>
+          </div>
+          <div className="fl">
+            <label htmlFor="o_gov">المحافظة</label>
+            <select id="o_gov" value={b.gov} onChange={(e) => setBiz({ gov: e.target.value })}>
+              {GOVERNORATES.map((g) => (
+                <option key={g}>{g}</option>
+              ))}
+            </select>
+          </div>
+          <Field id="o_area" label="المنطقة" value={b.area} onChange={(area) => setBiz({ area })} />
+          <Field id="o_addr" label="عنوان استلام الشحنات" value={b.addr} onChange={(addr) => setBiz({ addr })} />
+          <div className="fl">
+            <label>استلام التسويات على</label>
+            <div className="seg wide" role="group">
+              {(
+                [
+                  ['ip', 'إنستاباي'],
+                  ['bank', 'حساب بنكي'],
+                ] as const
+              ).map(([k, l]) => (
+                <button
+                  key={k}
+                  type="button"
+                  className={b.payout === k ? 'on' : ''}
+                  aria-pressed={b.payout === k}
+                  onClick={() =>
+                    setBiz({
+                      payout: k,
+                      acct: k === 'ip' ? 'hakawy@instapay' : IBAN_SAMPLE,
+                    })
+                  }>
+                  {l}
+                </button>
+              ))}
+            </div>
+          </div>
+          <Field
+            id="o_acct"
+            label={b.payout === 'ip' ? 'عنوان إنستاباي' : 'رقم الحساب (IBAN)'}
+            value={b.acct}
+            onChange={(acct) => setBiz({ acct })}
+            error={err.o_acct}
+            ltr
+          />
+        </div>
+
+        <div className="sec2">المستندات</div>
+        <div className="docs">
+          {docList
+            .filter(([, , show]) => show)
+            .map(([k, label]) => {
+              const f = docs[k];
+              return (
+                <button
+                  key={k}
+                  type="button"
+                  className={`doc ${f ? 'up' : ''} ${err[`d_${k}`] ? 'bad' : ''}`}
+                  onClick={() => {
+                    toggleDoc(k);
+                    setErr((e) => without(e, `d_${k}`));
+                  }}>
+                  <Icon name={f ? 'check' : 'upload'} />
+                  <span>
+                    <b>{label}</b>
+                    <small>{f ?? 'اضغط للرفع · صورة واضحة أو PDF'}</small>
+                  </span>
+                </button>
+              );
+            })}
+        </div>
+      </fieldset>
+      {err.docs ? <div className="h err">{err.docs}</div> : null}
+      <p className="cap">الرفع محاكاة. المستندات بتتراجع يدوياً من فريق بياعين.</p>
+      <NavButtons
+        onBack={() => set({ step: 1 })}
+        onNext={() => void next()}
+        busy={busy}
+        label={registered ? 'التالي: اختار باقتك' : 'ابعت البيانات واختار باقتك'}
+      />
+    </>
+  );
+}
+
+/* ---------- 3 · package ---------- */
+const NEEDS: [number, string][] = [
+  [20, 'لحد 25'],
+  [60, '26 – 100'],
+  [300, 'أكتر من 100'],
+];
+
+const needBucket = (n: number) => (n <= 25 ? 20 : n <= 100 ? 60 : 300);
+
+export function StepPackage({ packages }: { packages: MerchantPackage[] }) {
+  const pkg = useOnboarding((s) => s.pkg);
+  const need = useOnboarding((s) => s.need);
+  const cat = useOnboarding((s) => s.biz.cat);
+  const { set } = useOnboarding.getState();
+  const rec = recommendedPackage(need);
+
+  return (
+    <>
+      <Head
+        n={3}
+        title="اختار باقتك"
+        text={`الباقة ربع سنوية وبتحدد عدد المنتجات اللي تقدر تنشرها. رسوم السوق (${CATEGORY_FEE[cat] ?? 10}%) منفصلة وبتتخصم من كل بيعة.`}
+      />
+      <div className="need">
+        <span>كام منتج ناوي تعرض في أول 3 شهور؟</span>
+        <div className="seg" role="group">
+          {NEEDS.map(([v, l]) => (
+            <button
+              key={v}
+              type="button"
+              className={needBucket(need) === v ? 'on' : ''}
+              aria-pressed={needBucket(need) === v}
+              onClick={() => set({ need: v, pkg: recommendedPackage(v) })}>
+              {l}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="onbpk">
+        {packages.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            className={`opk ${pkg === p.id ? 'on' : ''}`}
+            aria-pressed={pkg === p.id}
+            onClick={() => set({ pkg: p.id })}>
+            {p.id === rec ? <span className="rec">مناسبة لعدد منتجاتك</span> : null}
+            <span className="nm">
+              {p.nameEn} <small>{p.nameAr}</small>
+            </span>
+            <span className="pr">
+              <b className="num">{fmt(p.price)}</b> EGP <small>/ 3 شهور</small>
+            </span>
+            <span className="pm">
+              ≈ <span className="num">{fmt(Math.round(p.price / 3))}</span> EGP في الشهر
+            </span>
+            <span className="lim">
+              <Icon name="box" />
+              {p.limit == null ? (
+                'منتجات بلا حد*'
+              ) : (
+                <>
+                  حتى <b className="num">{p.limit}</b> منتج
+                </>
+              )}
+            </span>
+            <ul>
+              {p.features.slice(1).map((f) => (
+                <li key={f}>
+                  <Icon name="check" />
+                  {f}
+                </li>
+              ))}
+            </ul>
+            <span className="sel">
+              {pkg === p.id ? (
+                <>
+                  <Icon name="check" />
+                  اخترتها
+                </>
+              ) : (
+                'اختار'
+              )}
+            </span>
+          </button>
+        ))}
+      </div>
+      <p className="cap">* استخدام عادل لحد 1,000 منتج. تقدر ترقّي في أي وقت بفرق الأيام الباقية بس.</p>
+      <NavButtons onBack={() => set({ step: 2 })} onNext={() => set({ pkgChosen: true, step: 4 })} label="كمّل للدفع" />
+    </>
+  );
+}
+
+/* ---------- 4 · payment ---------- */
+export function StepPayment({ toast, packages }: StepProps & { packages: MerchantPackage[] }) {
+  const s = useOnboarding();
+  const p = packages.find((x) => x.id === s.pkg) ?? packages[0];
+  const [draft, setDraft] = useState(s.promo);
+  const [promo, setPromo] = useState<PromoCheck | null>(null);
+  const [busy, setBusy] = useState(false);
+  const discount = promo?.ok ? Math.round((p.price * promo.pct) / 100) : 0;
+  const total = p.price - discount;
+
+  const apply = async () => {
+    const code = draft.trim();
+    s.set({ promo: code });
+    if (!code) {
+      setPromo(null);
+      return;
+    }
+    try {
+      setPromo(await checkPromo(code));
+    } catch (ex) {
+      toast(errorMessage(ex));
+    }
+  };
+
+  const pay = async () => {
+    if (!s.merchant) {
+      toast('ارجع لبيانات النشاط وابعتها الأول');
+      return;
+    }
+    setBusy(true);
+    try {
+      const sub = await subscribeMerchant(s.merchant.id, p.id, s.method, promo?.ok ? promo.code : null);
+      s.set({ sub, step: 5 });
+      toast('الدفع التجريبي تم · الاشتراك اتفعّل');
+    } catch (ex) {
+      toast(errorMessage(ex));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <Head n={4} title="ادفع الاشتراك" text="دفع تجريبي · مفيش بوابة دفع حقيقية ولا فلوس بتتحرك." />
+      <div className="fl">
+        <label>طريقة الدفع</label>
+        <div className="pmeth">
+          {(Object.entries(PAY_METHODS) as [PayMethod, [string, string, string]][]).map(([k, [l, bg, t]]) => (
+            <button
+              key={k}
+              type="button"
+              className={s.method === k ? 'on' : ''}
+              aria-pressed={s.method === k}
+              onClick={() => s.set({ method: k })}>
+              <i style={{ background: bg }}>{t}</i>
+              {l}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="fl">
+        <label htmlFor="o_promo">
+          كود خصم <small>(اختياري)</small>
+        </label>
+        <div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
+          <input
+            id="o_promo"
+            className="ltr"
+            dir="ltr"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && void apply()}
+            placeholder="WHITEFRI"
+            style={{ flex: 1 }}
+          />
+          <button type="button" className="wb s" onClick={() => void apply()}>
+            طبّق
+          </button>
+        </div>
+        {promo ? (
+          <div className={`h ${promo.ok ? '' : 'err'}`}>
+            {promo.ok ? `خصم ${promo.pct}% · ${promo.label}` : promo.why}
+          </div>
+        ) : null}
+      </div>
+      <table className="sumtbl">
+        <tbody>
+          <tr>
+            <td>
+              باقة {p.nameEn} (<span className="num">{p.days}</span> يوم)
+            </td>
+            <td>{fmt(p.price)}</td>
+          </tr>
+          {discount && promo?.ok ? (
+            <tr>
+              <td>خصم {promo.code}</td>
+              <td>−{fmt(discount)}</td>
+            </tr>
+          ) : null}
+          <tr className="t">
+            <td>الإجمالي</td>
+            <td>{fmt(total)} EGP</td>
+          </tr>
+        </tbody>
+      </table>
+      <div className="note">الاشتراك بيبدأ النهارده. لو طلب التسجيل اترفض بعد المراجعة، المبلغ بيرجع كامل.</div>
+      <div className="onbnav">
+        <button type="button" className="wb g" onClick={() => s.set({ step: 3 })}>
+          <Icon name="back" />
+          رجوع
+        </button>
+        <button type="button" className="wb p xl" onClick={() => void pay()} disabled={busy}>
+          {busy ? (
+            <>
+              <span className="spin2" />
+              بيتم الدفع…
+            </>
+          ) : (
+            <>
+              <Icon name="check" />
+              ادفع {fmt(total)} EGP (تجريبي)
+            </>
+          )}
+        </button>
+      </div>
+    </>
+  );
+}
+
+/* ---------- 5 · activated ---------- */
+export function StepActivated({ onEnter }: { onEnter: () => void }) {
+  const sub = useOnboarding((s) => s.sub);
+  if (!sub) return null;
+  return (
+    <div className="onbdone">
+      <div className="medal">
+        <Icon name="check" />
+      </div>
+      <span className="eyebrow">الخطوة 5 من 8</span>
+      <h2>اشتراكك اتفعّل</h2>
+      <p>
+        باقة <b>{sub.packageName}</b> شغّالة من <DateLong date={parseDay(sub.startsAt)} /> لحد{' '}
+        <DateLong date={parseDay(sub.endsAt)} />.
+      </p>
+      <div className="g g3 mt" style={{ textAlign: 'start' }}>
+        <div className="mini">
+          <small>الفاتورة</small>
+          <b className="num">{sub.invoice}</b>
+        </div>
+        <div className="mini">
+          <small>المدفوع</small>
+          <b>
+            <span className="num">
+              {fmt(sub.amount)} <small>EGP</small>
+            </span>
+          </b>
+        </div>
+        <div className="mini">
+          <small>حد المنتجات</small>
+          <b className="num">0 / {sub.limit ?? '∞'}</b>
+        </div>
+      </div>
+      <div className="note warn mt" style={{ textAlign: 'start' }}>
+        <Icon name="clock" /> <b>حسابك لسه بيتراجع.</b> تقدر تضيف منتجاتك دلوقتي، وهتظهر للعملاء بعد ما بياعين توافق على
+        حسابك وعلى كل منتج.
+      </div>
+      <button type="button" className="wb p xl mt" onClick={onEnter}>
+        <Icon name="dash" />
+        ادخل لوحة التاجر
+      </button>
+    </div>
+  );
+}

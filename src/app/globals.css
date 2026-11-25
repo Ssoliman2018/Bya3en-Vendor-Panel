@@ -1,0 +1,72 @@
+@import "tailwindcss";
+@import "../styles/web.css";
+@import "../styles/onboarding.css";
+@import "../styles/a11y.css";
+
+/* Neon Souq tokens (prototype css/mobile.css :root) */
+:root {
+  --brand-violet: #7a00ff;
+  --brand-violet-strong: #5e00c7;
+  --brand-violet-soft: #f1e8ff;
+  --brand-navy: #0b0f2e;
+  --brand-orange: #ff8a00;
+  --brand-cyan: #00d4ff;
+  --ink: #0b0f2e;
+  --ink-muted: #585c78;
+  --accent-text: #7a00ff;
+  --border: #e2e0ee;
+  --border-strong: #8e92ad;
+  --focus-ring: #7a00ff;
+  --font-arabic: var(--font-cairo), "Segoe UI", Tahoma, system-ui, sans-serif;
+  --font-latin: var(--font-poppins), var(--font-cairo), system-ui, sans-serif;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-arabic);
+  background: #f6f5fb;
+  color: var(--ink);
+}
+
+button {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: not-allowed;
+}
+:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.web {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  background: #f6f5fb;
+  color: var(--ink);
+  font-family: var(--font-arabic);
+  direction: rtl;
+  overflow: hidden;
+}
+.web * {
+  box-sizing: border-box;
+}
+.web svg.i {
+  display: inline-block;
+  flex: none;
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
