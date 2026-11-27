@@ -5,35 +5,38 @@ export async function getSession() {
   return data.session;
 }
 
-/** Sign up (or sign in if the email already exists) so register_merchant can see auth.uid(). */
+/** Sign in if the account exists; otherwise sign up. Avoids burning email quota on retries. */
 export async function ensureMerchantAuth(email: string, password: string) {
   const client = getSupabaseBrowser();
   const normalized = email.trim().toLowerCase();
+
+  const { data: signedIn, error: signInError } = await client.auth.signInWithPassword({
+    email: normalized,
+    password,
+  });
+  if (!signInError && signedIn.session) {
+    return signedIn.session;
+  }
 
   const { data: signedUp, error: signUpError } = await client.auth.signUp({
     email: normalized,
     password,
   });
-
   if (!signUpError && signedUp.session) {
     return signedUp.session;
   }
 
-  // Already registered, or project requires email confirmation after signUp.
-  const { data: signedIn, error: signInError } = await client.auth.signInWithPassword({
-    email: normalized,
-    password,
-  });
-  if (signInError) {
-    if (signUpError && !/already|registered|exists/i.test(signUpError.message)) {
-      throw signUpError;
+  if (signUpError) {
+    const code = 'code' in signUpError ? String(signUpError.code) : '';
+    if (code === 'over_email_send_rate_limit' || /rate limit/i.test(signUpError.message)) {
+      throw new Error('email_rate_limit');
     }
-    throw signInError;
+    throw signUpError;
   }
-  if (!signedIn.session) {
-    throw new Error('email_unconfirmed');
-  }
-  return signedIn.session;
+
+  // Signup without a session usually means email confirmation is still required.
+  if (signInError) throw signInError;
+  throw new Error('email_unconfirmed');
 }
 
 export async function signInMerchant(email: string, password: string) {
