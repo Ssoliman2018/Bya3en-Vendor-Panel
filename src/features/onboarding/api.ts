@@ -47,6 +47,8 @@ const ERRORS: Record<string, string> = {
   invalid_package: 'الباقة دي مش متاحة',
   invalid_method: 'اختار طريقة دفع',
   over_limit: 'عندك منتجات أكتر من حد الباقة دي',
+  invalid_seller_price: 'سعر البيّاع لازم يكون أقل من سعر العميل وأكبر من صفر',
+  invalid_commission: 'عمولة البيّاع لازم تكون بين 2.5% و 15% من فرق السعرين',
 };
 
 export function errorMessage(e: unknown) {
@@ -147,6 +149,7 @@ export async function submitProduct(
     p_merchant: merchantId,
     p_name: fp.name,
     p_price: Number(fp.price),
+    p_seller_price: Number(fp.sellerPrice),
     p_old_price: fp.old ? Number(fp.old) : null,
     p_stock: Number(fp.stock),
     p_description: fp.desc,

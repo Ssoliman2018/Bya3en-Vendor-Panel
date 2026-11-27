@@ -8,6 +8,7 @@ import { canAddFirstProduct, useMerchant } from '@/features/dashboard/MerchantFr
 import { errorMessage, fetchReviewStatus, submitProduct } from '@/features/onboarding/api';
 import { CATEGORY_NAMES, demoPhotos, FIRST_PRODUCT_EXAMPLE } from '@/features/onboarding/constants';
 import { useOnboarding } from '@/features/onboarding/store';
+import { commissionHint, commissionPct } from '@/lib/commission';
 import { fmt } from '@/lib/format';
 
 const digits = (v: string) => v.replace(/\D/g, '');
@@ -57,14 +58,20 @@ export function FirstProductPage() {
 
   const limit = sub ? (sub.limit ?? '∞') : '—';
   const used = (review?.liveCount ?? 0) + (review?.productStatus === 'under_review' ? 1 : 0);
+  const customerPrice = +(fp.price || 0);
+  const sellerPrice = +(fp.sellerPrice || 0);
+  const rate = commissionPct(customerPrice, sellerPrice);
   const checks: [boolean, string][] = [
     [fp.name.trim().length >= 15, 'اسم واضح (15 حرف على الأقل)'],
     [fp.photos >= 3, `3 صور على الأقل (${fp.photos}/3)`],
-    [+fp.price > 0, 'سعر البيع'],
+    [customerPrice > 0, 'سعر العميل'],
+    [sellerPrice > 0, 'سعر البيّاع'],
+    [rate != null, 'عمولة البيّاع بين 2.5% و 15%'],
     [+fp.stock > 0, 'كمية في المخزون'],
     [fp.desc.trim().length >= 40, 'وصف فيه الخامة والمقاس (40 حرف على الأقل)'],
   ];
   const ok = checks.every(([v]) => v);
+  const priceHint = commissionHint(customerPrice, sellerPrice);
 
   const send = async () => {
     if (!merchant || !ok) return;
@@ -123,7 +130,7 @@ export function FirstProductPage() {
               <input id="fp_cat" value={CATEGORY_NAMES[biz.cat] ?? biz.cat} disabled />
             </div>
             <div className="fl">
-              <label htmlFor="fp_price">سعر البيع (EGP)</label>
+              <label htmlFor="fp_price">سعر العميل (EGP)</label>
               <input
                 id="fp_price"
                 className="ltr"
@@ -133,6 +140,24 @@ export function FirstProductPage() {
                 onChange={(e) => setFp({ price: digits(e.target.value) })}
                 placeholder="450"
               />
+            </div>
+            <div className="fl">
+              <label htmlFor="fp_seller">سعر البيّاع (EGP)</label>
+              <input
+                id="fp_seller"
+                className="ltr"
+                dir="ltr"
+                inputMode="numeric"
+                value={fp.sellerPrice ?? ''}
+                onChange={(e) => setFp({ sellerPrice: digits(e.target.value) })}
+                placeholder="405"
+              />
+              <div className={`h ${priceHint ? 'err' : ''}`}>
+                {priceHint ??
+                  (rate != null
+                    ? `عمولة البيّاع: ${rate}% · ${fmt(customerPrice - sellerPrice)} EGP`
+                    : 'فرق السعرين = عمولة البيّاع (2.5%–15%)')}
+              </div>
             </div>
             <div className="fl">
               <label htmlFor="fp_old">
@@ -217,6 +242,11 @@ export function FirstProductPage() {
               {fp.photos > 0 ? <Photo src={photos[0]} sizes="220px" /> : <span className="im" />}
               <b>{fp.name || 'اسم المنتج'}</b>
               <span className="num pvp">{fp.price ? `${fmt(+fp.price)} EGP` : '— EGP'}</span>
+              {rate != null ? (
+                <small className="mut">
+                  عمولة البيّاع {rate}% · {fmt(customerPrice - sellerPrice)} EGP
+                </small>
+              ) : null}
               <small>بواسطة {biz.store}</small>
             </div>
           </div>

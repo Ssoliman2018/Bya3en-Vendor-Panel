@@ -52,7 +52,7 @@ const initial = {
   promo: '',
   merchant: null as { id: string; fee: number } | null,
   sub: null as Subscription | null,
-  fp: { name: '', price: '', old: '', stock: '', desc: '', photos: 0 },
+  fp: { name: '', price: '', sellerPrice: '', old: '', stock: '', desc: '', photos: 0 },
   submission: null as Submission | null,
   review: null as ReviewStatus | null,
   /** Prototype "جرّب كتاجر (محاكاة)": another merchant's dashboard; null = the merchant registered here. */

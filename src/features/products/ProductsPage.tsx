@@ -206,15 +206,36 @@ export function ProductsPage() {
             ),
           },
           {
-            t: 'السعر (EGP)',
+            t: 'سعر العميل',
             n: true,
             f: (p) => (
               <CellInput
                 value={p.price}
-                label="السعر"
+                label="سعر العميل"
                 max={10_000_000}
                 disabled={!priceOk}
-                onCommit={(v) => save(p, { price: Math.max(1, v) }, 'اتحدّث السعر · ظاهر للعملاء على طول')}
+                onCommit={(v) =>
+                  save(
+                    p,
+                    { price: Math.max(1, v), sellerPrice: p.sellerPrice ?? undefined },
+                    'اتحدّث سعر العميل · ظاهر للعملاء على طول',
+                  )
+                }
+              />
+            ),
+          },
+          {
+            t: 'سعر البيّاع',
+            n: true,
+            f: (p) => (
+              <CellInput
+                value={p.sellerPrice ?? 0}
+                label="سعر البيّاع"
+                max={10_000_000}
+                disabled={!priceOk || p.sellerPrice == null}
+                onCommit={(v) =>
+                  save(p, { sellerPrice: Math.max(1, v), price: p.price }, 'اتحدّث سعر البيّاع · العمولة اتعدّلت')
+                }
               />
             ),
           },
@@ -236,7 +257,12 @@ export function ProductsPage() {
           {
             t: 'عمولة البيّاع',
             n: true,
-            f: (p) => (p.rate == null ? '—' : `${p.rate}%`),
+            f: (p) =>
+              p.rate == null
+                ? '—'
+                : `${p.rate}%${
+                    p.sellerPrice != null ? ` · ${fmt(Math.max(0, p.price - p.sellerPrice))} EGP` : ''
+                  }`,
           },
           {
             t: 'متاح للبيع',
@@ -268,8 +294,8 @@ export function ProductsPage() {
         ]}
       />
       <p className="cap mt">
-        عمولة البيّاع بتتحدد من بياعين حسب المنتج والقسم. اتفاقية رسومك: <b className="num">{dash.merchant.fee}%</b> على
-        كل بيعة.
+        عمولة البيّاع = فرق سعر العميل عن سعر البيّاع (من 2.5% لـ 15%). رسوم بياعين على بيعتك:{' '}
+        <b className="num">{dash.merchant.fee}%</b>.
       </p>
     </>
   );

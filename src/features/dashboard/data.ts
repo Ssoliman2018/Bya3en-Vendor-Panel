@@ -12,6 +12,7 @@ export type DashProduct = {
   category: string;
   categoryName: string | null;
   price: number;
+  sellerPrice: number | null;
   old: number | null;
   stock: number;
   rate: number | null;
@@ -143,6 +144,7 @@ function normalise(d: Dash): Dash {
     products: d.products.map((p) => ({
       ...p,
       price: Number(p.price),
+      sellerPrice: num(p.sellerPrice),
       old: num(p.old),
       rate: num(p.rate),
     })),
@@ -189,12 +191,13 @@ export async function fetchAccounts(): Promise<Account[]> {
 export async function updateProduct(
   merchantId: string,
   productId: string,
-  patch: { price?: number; stock?: number; paused?: boolean },
+  patch: { price?: number; sellerPrice?: number; stock?: number; paused?: boolean },
 ) {
   const { error } = await getSupabaseBrowser().rpc('merchant_update_product', {
     p_merchant: merchantId,
     p_product: productId,
     p_price: patch.price ?? null,
+    p_seller_price: patch.sellerPrice ?? null,
     p_stock: patch.stock ?? null,
     p_paused: patch.paused ?? null,
   });
