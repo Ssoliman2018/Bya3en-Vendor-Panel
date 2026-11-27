@@ -6,7 +6,8 @@ import type {
   Submission,
   Subscription,
 } from '@/features/onboarding/store';
-import { supabase } from '@/lib/supabase';
+import { ensureMerchantAuth } from '@/lib/auth';
+import { getSupabaseBrowser } from '@/lib/supabase';
 
 const ERRORS: Record<string, string> = {
   phone_taken: 'رقم الموبايل ده متسجّل قبل كده كتاجر',
@@ -21,6 +22,12 @@ const ERRORS: Record<string, string> = {
   missing_documents: 'ارفع المستندات المطلوبة',
   invalid_promo: 'كود الخصم مش صالح',
   already_subscribed: 'الاشتراك اتدفع قبل كده',
+  already_registered: 'الحساب ده مسجّل كتاجر قبل كده · سجّل دخول',
+  not_authenticated: 'سجّل دخول الأول عشان تكمل',
+  not_a_merchant: 'الحساب ده مش مربوط بتاجر',
+  email_unconfirmed: 'أكّد البريد من اللينك اللي اتبعتلك الأول',
+  invalid_password: 'كلمة السر لازم 8 حروف على الأقل',
+  'Invalid login credentials': 'بيانات الدخول غلط · جرّب تاني',
   invalid_merchant: 'طلب التسجيل مش موجود أو اتراجع خلاص · ابدأ تاني',
   no_subscription: 'مفيش اشتراك نشط · جدّد باقتك الأول',
   invalid_product_name: 'اسم المنتج لازم 15 حرف على الأقل',
@@ -47,7 +54,9 @@ export function errorMessage(e: unknown) {
 
 export async function registerMerchant(s: OnboardingState) {
   const { acct, biz, docs } = s;
-  const { data, error } = await supabase.rpc('register_merchant', {
+  if (!acct.pw || acct.pw.length < 8) throw new Error('invalid_password');
+  await ensureMerchantAuth(acct.email, acct.pw);
+  const { data, error } = await getSupabaseBrowser().rpc('register_merchant', {
     p_contact_name: acct.name,
     p_phone: acct.phone,
     p_email: acct.email,
@@ -73,7 +82,7 @@ export async function registerMerchant(s: OnboardingState) {
 export type PromoCheck = { ok: true; code: string; label: string; pct: number } | { ok: false; why: string };
 
 export async function checkPromo(code: string): Promise<PromoCheck> {
-  const { data, error } = await supabase.rpc('merchant_promo', {
+  const { data, error } = await getSupabaseBrowser().rpc('merchant_promo', {
     p_code: code,
   });
   if (error) throw error;
@@ -95,7 +104,7 @@ export async function subscribeMerchant(
   method: PayMethod,
   promo: string | null,
 ): Promise<Subscription> {
-  const { data, error } = await supabase.rpc('merchant_subscribe', {
+  const { data, error } = await getSupabaseBrowser().rpc('merchant_subscribe', {
     p_merchant: merchantId,
     p_package: pkg,
     p_method: method,
@@ -132,7 +141,7 @@ export async function submitProduct(
   retry: string | null,
   category: string | null = null,
 ): Promise<Submission> {
-  const { data, error } = await supabase.rpc('merchant_submit_product', {
+  const { data, error } = await getSupabaseBrowser().rpc('merchant_submit_product', {
     p_merchant: merchantId,
     p_name: fp.name,
     p_price: Number(fp.price),
@@ -149,7 +158,7 @@ export async function submitProduct(
 }
 
 export async function fetchReviewStatus(merchantId: string): Promise<ReviewStatus> {
-  const { data, error } = await supabase.rpc('merchant_review_status', {
+  const { data, error } = await getSupabaseBrowser().rpc('merchant_review_status', {
     p_merchant: merchantId,
   });
   if (error) throw error;

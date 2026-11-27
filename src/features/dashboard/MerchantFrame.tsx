@@ -1,16 +1,14 @@
 'use client';
 
 import { usePathname, useRouter } from 'next/navigation';
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 
 import { Icon } from '@/components/Icon';
 import { Modal, type ModalSpec, useToast } from '@/components/ui';
 import {
-  type Account,
   type CheckoutMode,
   type Dash,
   daysLeft,
-  fetchAccounts,
   fetchDashboard,
   inGrace,
   subState,
@@ -19,6 +17,7 @@ import {
 import { MerchantShell, type MerchantPage } from '@/features/dashboard/MerchantShell';
 import { fetchReviewStatus } from '@/features/onboarding/api';
 import { type OnboardingState, useOnboarding, useOnboardingHydrated } from '@/features/onboarding/store';
+import { fetchCurrentMerchantId, getSession, signOutMerchant } from '@/lib/auth';
 import { dShort, parseDay } from '@/lib/format';
 
 const ROUTES: Record<MerchantPage, string> = {
@@ -34,16 +33,17 @@ const ROUTES: Record<MerchantPage, string> = {
 };
 
 const POLL_MS = 8000;
+const DEMO_PICKER = process.env.NEXT_PUBLIC_DEMO_PICKER === 'true';
 
 export type CheckoutIntent = { key: number; pkg: string; mode: CheckoutMode };
 
 type MerchantCtx = {
-  /** False until localStorage is read, a registered merchant is confirmed and its dashboard is loaded. */
+  /** False until session + merchant dashboard are loaded. */
   ready: boolean;
   state: OnboardingState;
   dash: Dash;
   merchantId: string;
-  /** The merchant registered in this browser (onboarding journey) vs. a demo merchant from the picker. */
+  /** Always true in production (no acting-as demo). */
   own: boolean;
   go: (p: MerchantPage) => void;
   toast: (msg: string) => void;
@@ -53,6 +53,7 @@ type MerchantCtx = {
   checkoutIntent: CheckoutIntent | null;
   startCheckout: (pkg: string, mode: CheckoutMode) => void;
   renewNow: () => void;
+  signOut: () => Promise<void>;
 };
 
 const Ctx = createContext<MerchantCtx | null>(null);
@@ -160,7 +161,7 @@ function Banner({
   return null;
 }
 
-/** Prototype `MERCHANT` surface: shell, guard, live dashboard data for the selected merchant. */
+/** Authenticated merchant dashboard: session required; identity from auth.uid(). */
 export function MerchantFrame({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const path = usePathname();
@@ -169,36 +170,76 @@ export function MerchantFrame({ children }: { children: React.ReactNode }) {
   const [toastNode, toast] = useToast();
   const [modalSpec, setModal] = useState<ModalSpec | null>(null);
   const [dash, setDash] = useState<Dash | null>(null);
-  const [accounts, setAccounts] = useState<Account[]>([]);
   const [checkoutIntent, setCheckoutIntent] = useState<CheckoutIntent | null>(null);
-  const ownId = state.merchant?.id;
-  const registered = hydrated && state.inDash && !!ownId;
-  const merchantId = state.acting ?? ownId ?? null;
-  const own = merchantId === ownId;
+  const [authReady, setAuthReady] = useState(false);
+  const [merchantId, setMerchantId] = useState<string | null>(null);
 
   useEffect(() => {
-    if (hydrated && !(state.inDash && ownId)) router.replace('/onboarding');
-  }, [hydrated, state.inDash, ownId, router]);
+    if (!hydrated) return;
+    let cancelled = false;
+    (async () => {
+      const session = await getSession();
+      if (cancelled) return;
+      if (!session) {
+        router.replace('/login');
+        return;
+      }
+      try {
+        const id = await fetchCurrentMerchantId();
+        if (cancelled) return;
+        if (!id) {
+          // Signed in but no merchant row yet — continue onboarding.
+          useOnboarding.getState().set({ inDash: false });
+          router.replace('/onboarding');
+          return;
+        }
+        const st = useOnboarding.getState();
+        if (!st.merchant || st.merchant.id !== id) {
+          st.set({
+            merchant: { id, fee: st.merchant?.fee ?? 0 },
+            inDash: true,
+            acting: null,
+          });
+        } else if (!st.inDash) {
+          st.set({ inDash: true, acting: null });
+        }
+        setMerchantId(id);
+        setAuthReady(true);
+      } catch {
+        if (!cancelled) router.replace('/login');
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [hydrated, router]);
 
   const refresh = useCallback(async () => {
     if (!merchantId) return;
     try {
       const d = await fetchDashboard(merchantId);
-      if (useOnboarding.getState().acting === (merchantId === ownId ? null : merchantId)) setDash(d);
-    } catch (e) {
-      if (e && typeof e === 'object' && 'message' in e && e.message === 'invalid_merchant') {
-        const st = useOnboarding.getState();
-        if (merchantId === ownId) st.reset();
-        else if (st.acting === merchantId) st.set({ acting: null });
+      setDash(d);
+      const fee = Number(d.merchant.fee);
+      const st = useOnboarding.getState();
+      if (!st.merchant || st.merchant.id !== d.merchant.id || st.merchant.fee !== fee) {
+        st.set({ merchant: { id: d.merchant.id, fee }, biz: { ...st.biz, store: d.merchant.store } });
       }
-      // Otherwise keep the last snapshot; the next poll retries.
+    } catch (e) {
+      if (e && typeof e === 'object' && 'message' in e) {
+        const msg = String(e.message);
+        if (msg === 'not_authenticated' || msg === 'not_a_merchant' || msg === 'invalid_merchant') {
+          useOnboarding.getState().reset();
+          await signOutMerchant();
+          router.replace('/login');
+        }
+      }
     }
-  }, [merchantId, ownId]);
+  }, [merchantId, router]);
 
   const refreshReview = useCallback(async () => {
-    if (!ownId) return;
+    if (!merchantId) return;
     try {
-      const review = await fetchReviewStatus(ownId);
+      const review = await fetchReviewStatus(merchantId);
       const { submission, set } = useOnboarding.getState();
       set({
         review,
@@ -215,17 +256,10 @@ export function MerchantFrame({ children }: { children: React.ReactNode }) {
     } catch {
       // Keep the last known status; the next poll retries.
     }
-  }, [ownId]);
+  }, [merchantId]);
 
   useEffect(() => {
-    if (!registered) return;
-    void fetchAccounts()
-      .then(setAccounts)
-      .catch(() => setAccounts([]));
-  }, [registered]);
-
-  useEffect(() => {
-    if (!registered) return;
+    if (!authReady || !merchantId) return;
     const tick = () => {
       void refresh();
       void refreshReview();
@@ -237,7 +271,7 @@ export function MerchantFrame({ children }: { children: React.ReactNode }) {
       clearInterval(timer);
       window.removeEventListener('focus', tick);
     };
-  }, [registered, refresh, refreshReview]);
+  }, [authReady, merchantId, refresh, refreshReview]);
 
   const go = useCallback(
     (p: MerchantPage) => {
@@ -261,35 +295,19 @@ export function MerchantFrame({ children }: { children: React.ReactNode }) {
     else go('sub');
   }, [dash, startCheckout, go]);
 
-  const pick = (id: string) => {
-    useOnboarding.getState().set({ acting: id === ownId ? null : id });
-    setDash(null);
-    setCheckoutIntent(null);
-    go('home');
-  };
+  const signOut = useCallback(async () => {
+    useOnboarding.getState().reset();
+    await signOutMerchant();
+    router.replace('/login');
+  }, [router]);
 
-  const ready = registered && !!dash && dash.merchant.id === merchantId;
+  const ready = authReady && !!dash && !!merchantId && dash.merchant.id === merchantId;
   const page = pageFor(path);
   const st = ready ? subState(dash) : 'active';
   const pend = ready ? dash.items.filter((i) => TODO.includes(i.status)).length : 0;
 
-  const options = useMemo<[string, string][]>(() => {
-    if (!ownId) return [];
-    const label = (a: Account) =>
-      `${a.store} · ${
-        a.status === 'suspended'
-          ? 'موقوف'
-          : !a.packageName
-            ? 'مفيش اشتراك'
-            : a.endsAt && parseDay(a.endsAt) < new Date(new Date().setHours(0, 0, 0, 0))
-              ? 'اشتراك منتهي'
-              : a.packageName
-      }`;
-    return [
-      [ownId, `حسابي · ${state.biz.store}`],
-      ...accounts.filter((a) => a.id !== ownId).map((a): [string, string] => [a.id, label(a)]),
-    ];
-  }, [accounts, ownId, state.biz.store]);
+  // Demo picker intentionally disabled in production (RPC ignores client merchant id).
+  void DEMO_PICKER;
 
   return (
     <Ctx.Provider
@@ -298,7 +316,7 @@ export function MerchantFrame({ children }: { children: React.ReactNode }) {
         state,
         dash: dash as Dash,
         merchantId: merchantId ?? '',
-        own,
+        own: true,
         go,
         toast,
         modal: setModal,
@@ -307,12 +325,14 @@ export function MerchantFrame({ children }: { children: React.ReactNode }) {
         checkoutIntent,
         startCheckout,
         renewNow,
+        signOut,
       }}>
       <MerchantShell
         page={page}
         storeName={ready ? dash.merchant.store : state.biz.store}
         onNavigate={go}
-        picker={options.length > 1 && merchantId ? { value: merchantId, options, onChange: pick } : null}
+        picker={null}
+        onSignOut={() => void signOut()}
         badges={{
           orders: pend || undefined,
           sub: ready && ['expiring', 'expired', 'none'].includes(st) ? '!' : undefined,
@@ -323,7 +343,7 @@ export function MerchantFrame({ children }: { children: React.ReactNode }) {
             {toastNode}
           </>
         }>
-        {ready ? <Banner dash={dash} own={own} go={go} renewNow={renewNow} /> : null}
+        {ready ? <Banner dash={dash} own go={go} renewNow={renewNow} /> : null}
         {children}
       </MerchantShell>
     </Ctx.Provider>

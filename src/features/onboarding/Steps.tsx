@@ -13,7 +13,6 @@ import {
 import {
   CATEGORY_FEE,
   type Category,
-  DEMO_OTP,
   GOVERNORATES,
   type MerchantPackage,
   PAY_METHODS,
@@ -22,6 +21,7 @@ import {
 } from '@/features/onboarding/constants';
 import { DateLong, Field, NavButtons } from '@/features/onboarding/parts';
 import { type DocKey, useOnboarding } from '@/features/onboarding/store';
+import { ensureMerchantAuth } from '@/lib/auth';
 import { fmt, parseDay } from '@/lib/format';
 
 type Errors = Record<string, string>;
@@ -49,41 +49,46 @@ function validateAccount(a: ReturnType<typeof useOnboarding.getState>['acct']): 
   return e;
 }
 
-/* ---------- 1 · account ---------- */
+/* ---------- 1 · account (email/password via Supabase Auth; phone OTP is Phase 2) ---------- */
 export function StepAccount({ toast }: StepProps) {
   const a = useOnboarding((s) => s.acct);
   const { setAcct, set } = useOnboarding.getState();
   const [err, setErr] = useState<Errors>({});
-  const [otp, setOtp] = useState('');
+  const [busy, setBusy] = useState(false);
 
-  const sendOtp = () => {
-    const e = validateAccount(a);
-    setErr(e);
-    if (Object.keys(e).length) return;
-    setAcct({ otpSent: true });
-    setOtp('');
-    toast('اتبعت كود التحقق في رسالة (تجريبي)');
-  };
-  const confirmOtp = () => {
-    if (otp !== DEMO_OTP) {
-      setErr({ o_otp: 'الكود غلط · جرّب تاني' });
-      return;
-    }
-    setErr({});
-    setAcct({ verified: true });
-    toast('الموبايل اتأكّد');
-  };
-  const next = () => {
+  const createAuth = async () => {
     const e = validateAccount(a);
     if (!a.terms) e.terms = 'لازم توافق على الشروط';
     setErr(e);
     if (Object.keys(e).length) return;
-    set({ step: 2 });
+    setBusy(true);
+    try {
+      await ensureMerchantAuth(a.email, a.pw);
+      setAcct({ verified: true, otpSent: true });
+      toast('تم إنشاء حساب الدخول · كمّل بيانات النشاط');
+      set({ step: 2 });
+    } catch (ex) {
+      toast(errorMessage(ex));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const next = async () => {
+    if (a.verified) {
+      set({ step: 2 });
+      return;
+    }
+    await createAuth();
   };
 
   return (
     <>
-      <Head n={1} title="اعمل حسابك" text="هنستخدم الموبايل للتحقق وللتواصل بخصوص الطلبات والتسويات." />
+      <Head
+        n={1}
+        title="اعمل حسابك"
+        text="سجّل ببريدك وكلمة السر. الموبايل هنستخدمه للتواصل بخصوص الطلبات والتسويات (تحقق SMS لاحقاً)."
+      />
       <div className="fgrid">
         <Field
           id="o_name"
@@ -91,12 +96,13 @@ export function StepAccount({ toast }: StepProps) {
           value={a.name}
           onChange={(name) => setAcct({ name })}
           error={err.o_name}
+          disabled={a.verified}
         />
         <Field
           id="o_phone"
           label="رقم الموبايل"
           value={a.phone}
-          onChange={(phone) => setAcct({ phone, otpSent: false, verified: false })}
+          onChange={(phone) => setAcct({ phone })}
           error={err.o_phone}
           ltr
           inputMode="tel"
@@ -108,10 +114,11 @@ export function StepAccount({ toast }: StepProps) {
           id="o_email"
           label="البريد الإلكتروني"
           value={a.email}
-          onChange={(email) => setAcct({ email })}
+          onChange={(email) => setAcct({ email, verified: false })}
           error={err.o_email}
           ltr
           type="email"
+          disabled={a.verified}
         />
         <Field
           id="o_pw"
@@ -121,65 +128,36 @@ export function StepAccount({ toast }: StepProps) {
           error={err.o_pw}
           type="password"
           hint="8 حروف على الأقل"
+          disabled={a.verified}
         />
       </div>
 
       {a.verified ? (
         <div className="okline">
           <Icon name="check" />
-          الموبايل <span className="num">{a.phone}</span> اتأكّد
+          حساب الدخول جاهز لـ <span className="num">{a.email}</span>
         </div>
-      ) : a.otpSent ? (
-        <div className="otp">
-          <label htmlFor="o_otp">اكتب الكود اللي وصلك في رسالة</label>
-          <div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
-            <input
-              id="o_otp"
-              className="ltr otpin"
-              dir="ltr"
-              maxLength={4}
-              inputMode="numeric"
-              value={otp}
-              onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
-              onKeyDown={(e) => e.key === 'Enter' && confirmOtp()}
-              aria-describedby="otph"
-            />
-            <button type="button" className="wb s" onClick={confirmOtp}>
-              تأكيد
-            </button>
-          </div>
-          <div className={`h ${err.o_otp ? 'err' : ''}`} id="otph">
-            {err.o_otp ?? (
-              <>
-                الكود التجريبي: <b className="num">{DEMO_OTP}</b> ·{' '}
-                <button type="button" className="lnk" onClick={sendOtp}>
-                  ابعت تاني
-                </button>
-              </>
-            )}
-          </div>
-        </div>
-      ) : (
-        <button type="button" className="wb s" onClick={sendOtp}>
-          <Icon name="phone" />
-          ابعت كود التحقق
-        </button>
-      )}
+      ) : null}
 
       <label className="chk">
         <input
           type="checkbox"
           checked={a.terms}
+          disabled={a.verified}
           onChange={(e) => {
             setAcct({ terms: e.target.checked });
-            setErr((e) => without(e, 'terms'));
+            setErr((prev) => without(prev, 'terms'));
           }}
         />{' '}
-        موافق على شروط بيع التجار وسياسة الخصوصية (تجريبي)
+        موافق على شروط بيع التجار وسياسة الخصوصية
       </label>
       {err.terms ? <div className="h err">{err.terms}</div> : null}
 
-      <NavButtons onNext={next} label="التالي: بيانات النشاط" disabled={!a.verified} />
+      <NavButtons
+        onNext={() => void next()}
+        label={a.verified ? 'التالي: بيانات النشاط' : busy ? 'جاري إنشاء الحساب…' : 'إنشاء الحساب والمتابعة'}
+        disabled={busy}
+      />
     </>
   );
 }

@@ -57,6 +57,7 @@ export function MerchantShell({
   storeName,
   onNavigate,
   picker,
+  onSignOut,
   badges,
   children,
   overlay,
@@ -65,6 +66,7 @@ export function MerchantShell({
   storeName: string;
   onNavigate: (p: MerchantPage) => void;
   picker: Picker | null;
+  onSignOut?: () => void;
   badges: Partial<Record<NavPage, string | number>>;
   children: React.ReactNode;
   overlay: React.ReactNode;
@@ -81,7 +83,7 @@ export function MerchantShell({
           </div>
         </div>
         <div className="who">
-          <small>{picker ? 'جرّب كتاجر (محاكاة)' : 'حساب التاجر'}</small>
+          <small>حساب التاجر</small>
           {storeName}
           {picker ? (
             <select value={picker.value} onChange={(e) => picker.onChange(e.target.value)} aria-label="التاجر">
@@ -110,7 +112,17 @@ export function MerchantShell({
             </button>
           ))}
         </nav>
-        <div className="foot">بتشوف بيانات نشاطك بس · PROTOTYPE</div>
+        <div className="foot">
+          بتشوف بيانات نشاطك بس
+          {onSignOut ? (
+            <>
+              {' · '}
+              <button type="button" className="lnk" onClick={onSignOut}>
+                تسجيل الخروج
+              </button>
+            </>
+          ) : null}
+        </div>
       </aside>
       <div className="wmain">
         <header className="wtop">
@@ -122,6 +134,11 @@ export function MerchantShell({
             <h1>{TITLES[page]}</h1>
           </div>
           <span className="sp" />
+          {onSignOut ? (
+            <button type="button" className="wb g sm" onClick={onSignOut}>
+              خروج
+            </button>
+          ) : null}
           <PrototypeTag />
         </header>
         <div className="wbody">

@@ -1,6 +1,7 @@
 'use client';
 
 import Image from 'next/image';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 
@@ -10,6 +11,7 @@ import type { Category, MerchantPackage } from '@/features/onboarding/constants'
 import { OnboardingSide, Stepper } from '@/features/onboarding/parts';
 import { StepAccount, StepActivated, StepBusiness, StepPackage, StepPayment } from '@/features/onboarding/Steps';
 import { useOnboarding, useOnboardingHydrated } from '@/features/onboarding/store';
+import { getSession, signOutMerchant } from '@/lib/auth';
 
 /** Prototype `MONB.view()`: full-screen wizard for steps 1–5. */
 export function Wizard({ packages, categories }: { packages: MerchantPackage[]; categories: Category[] }) {
@@ -22,10 +24,12 @@ export function Wizard({ packages, categories }: { packages: MerchantPackage[]; 
     if (hydrated && state.inDash) router.replace('/dashboard');
   }, [hydrated, state.inDash, router]);
 
-  const restart = () => {
+  const restart = async () => {
     if (state.merchant && !window.confirm('هتبدأ تسجيل تاجر جديد من الأول. الطلب اللي اتبعت هيفضل عند الإدارة.'))
       return;
     state.reset();
+    const session = await getSession();
+    if (session) await signOutMerchant();
   };
 
   const enter = () => {
@@ -53,7 +57,11 @@ export function Wizard({ packages, categories }: { packages: MerchantPackage[]; 
             <span>Merchant onboarding · PROTOTYPE</span>
           </div>
           <span className="sp" />
-          <button type="button" className="onbexit" onClick={restart}>
+          <Link href="/login" className="onbexit" style={{ textDecoration: 'none' }}>
+            <Icon name="user" />
+            <span style={{ font: '600 12.5px/1 var(--font-arabic)' }}>عندك حساب؟ دخول</span>
+          </Link>
+          <button type="button" className="onbexit" onClick={() => void restart()}>
             <Icon name="store" />
             <span style={{ font: '600 12.5px/1 var(--font-arabic)' }}>تاجر جديد · ابدأ من الأول</span>
           </button>

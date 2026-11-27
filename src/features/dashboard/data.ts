@@ -1,7 +1,7 @@
 import type { PillColor } from '@/components/ui';
 import type { PayMethod } from '@/features/onboarding/constants';
 import { daysBetween, parseDay } from '@/lib/format';
-import { supabase } from '@/lib/supabase';
+import { getSupabaseBrowser } from '@/lib/supabase';
 
 export type ItemStatus =
   'new' | 'confirmed' | 'processing' | 'shipped' | 'delivered' | 'cancelled' | 'returned' | 'refunded';
@@ -159,7 +159,7 @@ function normalise(d: Dash): Dash {
 }
 
 export async function fetchDashboard(merchantId: string): Promise<Dash> {
-  const { data, error } = await supabase.rpc('merchant_dashboard', {
+  const { data, error } = await getSupabaseBrowser().rpc('merchant_dashboard', {
     p_merchant: merchantId,
   });
   if (error) throw error;
@@ -167,7 +167,7 @@ export async function fetchDashboard(merchantId: string): Promise<Dash> {
 }
 
 export async function fetchAccounts(): Promise<Account[]> {
-  const { data, error } = await supabase.rpc('merchant_accounts');
+  const { data, error } = await getSupabaseBrowser().rpc('merchant_accounts');
   if (error) throw error;
   return (
     data as {
@@ -191,7 +191,7 @@ export async function updateProduct(
   productId: string,
   patch: { price?: number; stock?: number; paused?: boolean },
 ) {
-  const { error } = await supabase.rpc('merchant_update_product', {
+  const { error } = await getSupabaseBrowser().rpc('merchant_update_product', {
     p_merchant: merchantId,
     p_product: productId,
     p_price: patch.price ?? null,
@@ -202,7 +202,7 @@ export async function updateProduct(
 }
 
 export async function setItemStatus(merchantId: string, itemId: string, status: ItemStatus) {
-  const { error } = await supabase.rpc('merchant_set_item_status', {
+  const { error } = await getSupabaseBrowser().rpc('merchant_set_item_status', {
     p_merchant: merchantId,
     p_item: itemId,
     p_status: status,
@@ -219,7 +219,7 @@ export async function checkout(
   method: PayMethod,
   promo: string | null,
 ) {
-  const { data, error } = await supabase.rpc('merchant_checkout', {
+  const { data, error } = await getSupabaseBrowser().rpc('merchant_checkout', {
     p_merchant: merchantId,
     p_package: pkg,
     p_mode: mode,
@@ -247,7 +247,7 @@ export type SubAction =
   'auto_on' | 'auto_off' | 'schedule' | 'cancel_schedule' | 'test_soon' | 'test_grace' | 'test_expired';
 
 export async function subscriptionAction(merchantId: string, action: SubAction, pkg?: string) {
-  const { error } = await supabase.rpc('merchant_subscription_action', {
+  const { error } = await getSupabaseBrowser().rpc('merchant_subscription_action', {
     p_merchant: merchantId,
     p_action: action,
     p_package: pkg ?? null,
