@@ -3,8 +3,9 @@
 import { Icon } from '@/components/Icon';
 import { Egp, Kpi, Table } from '@/components/ui';
 import { ItemPill, SubPill, UpgradeHint, useAddProduct } from '@/features/dashboard/common';
-import { balance, daysLeft, live, packageLimit, salesItems, TODO } from '@/features/dashboard/data';
+import { balance, daysLeft, discountRange, live, packageLimit, salesItems, TODO } from '@/features/dashboard/data';
 import { useMerchant } from '@/features/dashboard/MerchantFrame';
+import { DocumentsNotice } from '@/features/documents/DocumentsPage';
 import { Stepper } from '@/features/onboarding/parts';
 import { onboardingProgress } from '@/features/onboarding/store';
 import { dShort, fmt, parseDay } from '@/lib/format';
@@ -111,6 +112,7 @@ export function HomePage() {
 
   return (
     <>
+      <DocumentsNotice />
       <div className="phead">
         <div>
           <h2>أهلاً يا {(m.contact ?? m.store).split(' ')[0]}</h2>
@@ -146,7 +148,7 @@ export function HomePage() {
         <Kpi
           k="طلبات محتاجة تجهيز"
           v={<span className="num">{todo.length}</span>}
-          d="جديدة أو بتتجهّز"
+          d="اتدفعت ومستنية تجهّزها"
           icon="pkg"
           bg="#FFF1DC"
           fg="#8A4B00"
@@ -157,7 +159,7 @@ export function HomePage() {
           v={<Egp n={bal.total} />}
           d={
             <>
-              + <span className="num">{fmt(bal.pend)}</span> لطلبات لسه ماتسلّمتش
+              + <span className="num">{fmt(bal.waiting + bal.pend)}</span> في مهلة المرتجعات أو لسه ماتسلّمتش
             </>
           }
           icon="wallet"
@@ -165,12 +167,13 @@ export function HomePage() {
           fg="#0A6B37"
         />
         <Kpi
-          k="رسوم السوق"
-          v={<span className="num">{m.fee}%</span>}
-          d="على كل بيعة · منفصلة عن الاشتراك"
+          k="خصم بياعين"
+          v={discountRange(dash)}
+          d="اللي حددته على منتجاتك · مفيش رسوم تانية"
           icon="percent"
           bg="#E0F4FA"
           fg="#0A6F8F"
+          onClick={() => go('products')}
         />
       </div>
 

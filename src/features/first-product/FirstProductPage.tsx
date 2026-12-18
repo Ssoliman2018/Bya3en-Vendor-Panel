@@ -6,17 +6,17 @@ import { useState } from 'react';
 import { Icon } from '@/components/Icon';
 import { canAddFirstProduct, useMerchant } from '@/features/dashboard/MerchantFrame';
 import { errorMessage, fetchReviewStatus, submitProduct } from '@/features/onboarding/api';
-import { CATEGORY_NAMES, demoPhotos, FIRST_PRODUCT_EXAMPLE } from '@/features/onboarding/constants';
+import { CATEGORY_NAMES, FIRST_PRODUCT_EXAMPLE } from '@/features/onboarding/constants';
 import { useOnboarding } from '@/features/onboarding/store';
-import { commissionHint, commissionPct } from '@/lib/commission';
+import { draftChecks } from '@/features/products/draft';
+import { ProductFields } from '@/features/products/ProductFields';
+import { discountHint, merchantGets } from '@/lib/commission';
 import { fmt } from '@/lib/format';
-
-const digits = (v: string) => v.replace(/\D/g, '');
 
 function Photo({ src, sizes }: { src: string; sizes: string }) {
   return (
     <span className="im" style={{ position: 'relative' }}>
-      <Image src={src} alt="" fill sizes={sizes} style={{ objectFit: 'cover' }} />
+      <Image src={src} alt="" fill sizes={sizes} unoptimized style={{ objectFit: 'cover' }} />
     </span>
   );
 }
@@ -36,12 +36,11 @@ export function OwnOnly() {
 
 /** Prototype `X.pages.first` — step 6, the guided first product. */
 export function FirstProductPage() {
-  const { ready, own, state, go, toast, refresh } = useMerchant();
+  const { ready, own, state, dash, go, toast, refresh } = useMerchant();
   const setFp = useOnboarding((s) => s.setFp);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { fp, biz, sub, review, submission, merchant } = state;
-  const photos = demoPhotos(biz.cat);
   const retry = review?.productStatus === 'rejected' ? (submission?.id ?? null) : null;
 
   if (!ready) return null;
@@ -58,27 +57,19 @@ export function FirstProductPage() {
 
   const limit = sub ? (sub.limit ?? '∞') : '—';
   const used = (review?.liveCount ?? 0) + (review?.productStatus === 'under_review' ? 1 : 0);
-  const customerPrice = +(fp.price || 0);
-  const sellerPrice = +(fp.sellerPrice || 0);
-  const rate = commissionPct(customerPrice, sellerPrice);
-  const checks: [boolean, string][] = [
-    [fp.name.trim().length >= 15, 'اسم واضح (15 حرف على الأقل)'],
-    [fp.photos >= 3, `3 صور على الأقل (${fp.photos}/3)`],
-    [customerPrice > 0, 'سعر العميل'],
-    [sellerPrice > 0, 'سعر البيّاع'],
-    [rate != null, 'عمولة البيّاع بين 2.5% و 15%'],
-    [+fp.stock > 0, 'كمية في المخزون'],
-    [fp.desc.trim().length >= 40, 'وصف فيه الخامة والمقاس (40 حرف على الأقل)'],
-  ];
+  const cat = dash.categories.find((c) => c.id === biz.cat);
+  const limits = cat ? { min: cat.minDiscount, max: cat.maxDiscount } : null;
+  const checks = draftChecks(fp, limits);
   const ok = checks.every(([v]) => v);
-  const priceHint = commissionHint(customerPrice, sellerPrice);
+  const gets =
+    fp.price && fp.discount !== '' && !discountHint(+fp.discount, limits) ? merchantGets(+fp.price, +fp.discount) : null;
 
   const send = async () => {
     if (!merchant || !ok) return;
     setBusy(true);
     setError(null);
     try {
-      const s = await submitProduct(merchant.id, fp, photos.slice(0, fp.photos), retry);
+      const s = await submitProduct(merchant.id, fp, retry);
       const r = await fetchReviewStatus(merchant.id).catch(() => null);
       useOnboarding.getState().set({ submission: s, ...(r ? { review: r } : {}) });
       void refresh();
@@ -115,106 +106,25 @@ export function FirstProductPage() {
 
       <div className="g g3">
         <div className="wc span2">
-          <div className="fl">
-            <label htmlFor="fp_name">اسم المنتج</label>
-            <input
-              id="fp_name"
-              value={fp.name}
-              onChange={(e) => setFp({ name: e.target.value })}
-              placeholder="مثلاً: شنطة كروشيه قطن يدوي - بيج"
+          {merchant ? (
+            <ProductFields
+              value={fp}
+              onChange={setFp}
+              merchantId={merchant.id}
+              limits={limits}
+              idPrefix="fp"
+              category={
+                <div className="fl">
+                  <label htmlFor="fp_cat">القسم</label>
+                  <input id="fp_cat" value={cat?.name ?? CATEGORY_NAMES[biz.cat] ?? biz.cat} disabled />
+                </div>
+              }
             />
-          </div>
-          <div className="fgrid">
-            <div className="fl">
-              <label htmlFor="fp_cat">القسم</label>
-              <input id="fp_cat" value={CATEGORY_NAMES[biz.cat] ?? biz.cat} disabled />
-            </div>
-            <div className="fl">
-              <label htmlFor="fp_price">سعر العميل (EGP)</label>
-              <input
-                id="fp_price"
-                className="ltr"
-                dir="ltr"
-                inputMode="numeric"
-                value={fp.price}
-                onChange={(e) => setFp({ price: digits(e.target.value) })}
-                placeholder="450"
-              />
-            </div>
-            <div className="fl">
-              <label htmlFor="fp_seller">سعر البيّاع (EGP)</label>
-              <input
-                id="fp_seller"
-                className="ltr"
-                dir="ltr"
-                inputMode="numeric"
-                value={fp.sellerPrice ?? ''}
-                onChange={(e) => setFp({ sellerPrice: digits(e.target.value) })}
-                placeholder="405"
-              />
-              <div className={`h ${priceHint ? 'err' : ''}`}>
-                {priceHint ??
-                  (rate != null
-                    ? `عمولة البيّاع: ${rate}% · ${fmt(customerPrice - sellerPrice)} EGP`
-                    : 'فرق السعرين = عمولة البيّاع (2.5%–15%)')}
-              </div>
-            </div>
-            <div className="fl">
-              <label htmlFor="fp_old">
-                السعر قبل الخصم <small>(اختياري)</small>
-              </label>
-              <input
-                id="fp_old"
-                className="ltr"
-                dir="ltr"
-                inputMode="numeric"
-                value={fp.old}
-                onChange={(e) => setFp({ old: digits(e.target.value) })}
-              />
-            </div>
-            <div className="fl">
-              <label htmlFor="fp_stock">الكمية المتاحة</label>
-              <input
-                id="fp_stock"
-                className="ltr"
-                dir="ltr"
-                inputMode="numeric"
-                value={fp.stock}
-                onChange={(e) => setFp({ stock: digits(e.target.value) })}
-                placeholder="10"
-              />
-            </div>
-          </div>
-          <div className="fl">
-            <label htmlFor="fp_desc">الوصف</label>
-            <textarea
-              id="fp_desc"
-              rows={3}
-              value={fp.desc}
-              onChange={(e) => setFp({ desc: e.target.value })}
-              placeholder="الخامة، المقاس، الألوان المتاحة، طريقة الاستخدام…"
-            />
-          </div>
-          <div className="fl">
-            <label>الصور</label>
-            <div className="ph3">
-              {photos.map((src, i) => (
-                <button
-                  key={src}
-                  type="button"
-                  className={`phs ${i < fp.photos ? 'on' : ''}`}
-                  onClick={() => setFp({ photos: Math.min(photos.length, fp.photos + 1) })}
-                  aria-label={`صورة ${i + 1}`}>
-                  {i < fp.photos ? <Photo src={src} sizes="84px" /> : <Icon name="upload" />}
-                </button>
-              ))}
-            </div>
-            <div className="h">الرفع محاكاة · اضغط على المربع لإضافة صورة</div>
-          </div>
+          ) : null}
           {error ? <div className="h err">{error}</div> : null}
           <div className="onbnav">
             <button type="button" className="wb g" onClick={() => setFp(FIRST_PRODUCT_EXAMPLE)}>
-              املا مثال جاهز
+              املا مثال جاهز (من غير صور)
             </button>
             <button type="button" className="wb p xl" onClick={send} disabled={!ok || busy}>
               {busy ? <span className="spin2" /> : <Icon name="check" />}
@@ -239,14 +149,10 @@ export function FirstProductPage() {
           <div className="wc mt">
             <h3>هيظهر للعملاء كده</h3>
             <div className="pvw">
-              {fp.photos > 0 ? <Photo src={photos[0]} sizes="220px" /> : <span className="im" />}
+              {fp.photos[0] ? <Photo src={fp.photos[0]} sizes="220px" /> : <span className="im" />}
               <b>{fp.name || 'اسم المنتج'}</b>
               <span className="num pvp">{fp.price ? `${fmt(+fp.price)} EGP` : '— EGP'}</span>
-              {rate != null ? (
-                <small className="mut">
-                  عمولة البيّاع {rate}% · {fmt(customerPrice - sellerPrice)} EGP
-                </small>
-              ) : null}
+              {gets != null ? <small className="mut">هتاخد {fmt(gets)} EGP في القطعة</small> : null}
               <small>بواسطة {biz.store}</small>
             </div>
           </div>

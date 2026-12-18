@@ -4,7 +4,7 @@ import { useState } from 'react';
 
 import { Table, Tabs } from '@/components/ui';
 import { ItemPill } from '@/features/dashboard/common';
-import { type DashItem, ISSUES, ITEM_ST, NEXT_STEP, OPEN, setItemStatus } from '@/features/dashboard/data';
+import { type DashItem, ISSUES, ITEM_ST, lineNet, NEXT_STEP, OPEN, setItemStatus } from '@/features/dashboard/data';
 import { useMerchant } from '@/features/dashboard/MerchantFrame';
 import { errorMessage } from '@/features/onboarding/api';
 import { dShort, fmt } from '@/lib/format';
@@ -49,7 +49,10 @@ export function OrdersPage() {
       <div className="phead">
         <div>
           <h2>الطلبات</h2>
-          <p>الطلبات اللي فيها منتجاتك بس. في الطلب المشترك إنت مسؤول عن منتجاتك، وكل تاجر بيجهّز الجزء بتاعه.</p>
+          <p>
+            الطلبات اللي اتدفعت وفيها منتجاتك. جهّز المنتج واضغط «جهّزته»، وبياعين بتبعت المندوب يستلمه وتطلع
+            البوليصة. في الطلب المشترك كل تاجر بيجهّز الجزء بتاعه.
+          </p>
         </div>
       </div>
       <Tabs
@@ -97,13 +100,39 @@ export function OrdersPage() {
                   verticalAlign: 'bottom',
                 }}>
                 {i.name}
+                {i.options ? <div className="mut" style={{ fontSize: 11 }}>{i.options}</div> : null}
               </span>
             ),
           },
           { t: 'الكمية', n: true, f: (i) => i.qty },
-          { t: 'قيمتك', n: true, f: (i) => fmt(i.price * i.qty) },
+          {
+            t: 'هتاخد',
+            n: true,
+            f: (i) => (
+              <>
+                {fmt(lineNet(dash, i))}
+                {i.returnedQty ? (
+                  <div className="mut" style={{ fontSize: 11 }}>
+                    رجع <span className="num">{i.returnedQty}</span> من <span className="num">{i.qty}</span>
+                  </div>
+                ) : null}
+              </>
+            ),
+          },
           { t: 'الشحن لـ', f: (i) => `${i.customer} · ${i.gov}` },
-          { t: 'الحالة', f: (i) => <ItemPill s={i.status} /> },
+          {
+            t: 'الحالة',
+            f: (i) => (
+              <>
+                <ItemPill s={i.status} />
+                {i.tracking && ['shipped', 'delivered'].includes(i.status) ? (
+                  <div className="mut" style={{ fontSize: 11 }}>
+                    {i.courier} · <span className="num">{i.tracking}</span>
+                  </div>
+                ) : null}
+              </>
+            ),
+          },
           {
             t: '',
             f: (i) => {
@@ -118,7 +147,8 @@ export function OrdersPage() {
         ]}
       />
       <p className="cap mt">
-        التسليم بيتأكّد من شركة الشحن. بيانات العميل بتظهر للشحن بس وممنوع استخدامها لأي غرض تاني.
+        «هتاخد» = سعر البيع بعد خصم بياعين اللي حددته × القطع اللي ما رجعتش. الشحن والتسليم بيتسجلوا من فريق بياعين.
+        بيانات العميل للشحن بس وممنوع استخدامها لأي غرض تاني.
       </p>
     </>
   );

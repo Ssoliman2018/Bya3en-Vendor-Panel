@@ -2,7 +2,7 @@
 
 import { Icon } from '@/components/Icon';
 import { Bars, Egp, HBars, Kpi } from '@/components/ui';
-import { salesItems, todayOf } from '@/features/dashboard/data';
+import { lineNet, salesItems, todayOf } from '@/features/dashboard/data';
 import { useMerchant } from '@/features/dashboard/MerchantFrame';
 import { fmt } from '@/lib/format';
 
@@ -27,7 +27,9 @@ export function ReportsPage() {
   for (const i of items) byProduct.set(i.name, (byProduct.get(i.name) ?? 0) + i.price * i.qty);
   const top = [...byProduct.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
   const tot = series.reduce((a, x) => a + x.v, 0);
-  const fee = dash.merchant.fee;
+  // Bayya3een's share is the discount the merchant set on each product: customer price − seller price.
+  const net = items.reduce((a, i) => a + lineNet(dash, i), 0);
+  const kept = items.reduce((a, i) => a + i.price * Math.max(0, i.qty - i.returnedQty), 0) - net;
 
   return (
     <>
@@ -44,14 +46,14 @@ export function ReportsPage() {
       <div className="g g3">
         <Kpi k="المبيعات" v={<Egp n={tot} />} icon="cart" />
         <Kpi
-          k="رسوم السوق"
-          v={<Egp n={(tot * fee) / 100} />}
-          d={<span className="num">{fee}%</span>}
+          k="خصم بياعين"
+          v={<Egp n={kept} />}
+          d="الخصم اللي حددته على كل منتج"
           icon="percent"
           bg="#E0F4FA"
           fg="#0A6F8F"
         />
-        <Kpi k="صافي ليك" v={<Egp n={tot * (1 - fee / 100)} />} icon="wallet" bg="#E2F6EA" fg="#0A6B37" />
+        <Kpi k="صافي ليك" v={<Egp n={net} />} icon="wallet" bg="#E2F6EA" fg="#0A6B37" />
       </div>
       <div className="wc mt">
         <h3>

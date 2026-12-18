@@ -7,7 +7,7 @@ import { Icon, type IconName } from '@/components/Icon';
 import { PrototypeTag } from '@/components/ui';
 
 export type MerchantPage =
-  'home' | 'products' | 'orders' | 'reports' | 'fees' | 'sub' | 'checkout' | 'first' | 'review';
+  'home' | 'products' | 'orders' | 'reports' | 'fees' | 'documents' | 'sub' | 'checkout' | 'first' | 'review';
 
 type NavPage = Exclude<MerchantPage, 'first' | 'review' | 'checkout'>;
 
@@ -18,6 +18,7 @@ const NAV_OF: Record<MerchantPage, NavPage> = {
   orders: 'orders',
   reports: 'reports',
   fees: 'fees',
+  documents: 'documents',
   sub: 'sub',
   checkout: 'sub',
   first: 'products',
@@ -29,7 +30,8 @@ const NAV: [NavPage, string, IconName][] = [
   ['products', 'منتجاتي', 'box'],
   ['orders', 'الطلبات', 'pkg'],
   ['reports', 'تقارير المبيعات', 'chart'],
-  ['fees', 'الرسوم والتسويات', 'wallet'],
+  ['fees', 'التسويات والاشتراك', 'wallet'],
+  ['documents', 'مستنداتي', 'doc'],
   ['sub', 'اشتراكي', 'crown'],
 ];
 
@@ -38,7 +40,8 @@ const TITLES: Record<MerchantPage, string> = {
   products: 'منتجاتي',
   orders: 'الطلبات',
   reports: 'تقارير المبيعات',
-  fees: 'الرسوم والتسويات',
+  fees: 'التسويات والاشتراك',
+  documents: 'مستنداتي',
   sub: 'اشتراكي',
   checkout: 'دفع الاشتراك',
   first: 'أضف أول منتج',

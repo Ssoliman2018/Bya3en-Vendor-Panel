@@ -1,16 +1,21 @@
-/** Affiliate commission % from customer vs seller price. Must stay within 2.5–15%. */
-export function commissionPct(customer: number, seller: number): number | null {
-  if (!(customer > 0) || !(seller > 0) || seller >= customer) return null;
-  const pct = Math.round(((customer - seller) * 10000) / customer) / 100;
-  if (pct < 2.5 || pct > 15) return null;
-  return pct;
+/**
+ * One discount per product (Phase 0 decision): the merchant gives Bayya3een a
+ * discount % inside the category's limits and gets price × (1 − discount).
+ */
+export type DiscountLimits = { min: number; max: number };
+
+export function merchantGets(price: number, discount: number): number {
+  return Math.round(price * (100 - discount)) / 100;
 }
 
-export function commissionHint(customer: number, seller: number): string | null {
-  if (!(customer > 0) || !(seller > 0)) return null;
-  if (seller >= customer) return 'سعر البيّاع لازم يكون أقل من سعر العميل';
-  const pct = Math.round(((customer - seller) * 10000) / customer) / 100;
-  if (pct < 2.5) return 'عمولة البيّاع أقل من 2.5% · قلّل سعر البيّاع أو زوّد سعر العميل';
-  if (pct > 15) return 'عمولة البيّاع أكتر من 15% · زوّد سعر البيّاع أو قلّل سعر العميل';
+export function discountHint(discount: number | null, limits: DiscountLimits | null): string | null {
+  if (discount == null || !limits) return null;
+  if (discount < limits.min || discount > limits.max) return `الخصم في القسم ده لازم يكون من ${limits.min}% لـ ${limits.max}%`;
   return null;
+}
+
+/** Keeps digits and one decimal point, two decimals at most ("12.5"). */
+export function decimalInput(v: string): string {
+  const [whole, ...rest] = v.replace(/[^\d.]/g, '').split('.');
+  return rest.length ? `${whole}.${rest.join('').slice(0, 2)}` : whole;
 }
