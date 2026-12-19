@@ -6,7 +6,11 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 
 import type { PayMethod } from '@/features/onboarding/constants';
 
-export type DocKey = 'nid' | 'tax' | 'cr';
+import { EMPTY_DRAFT, type ProductDraft } from '@/features/products/draft';
+
+/** Documents uploaded at signup; the others come later from «مستنداتي». */
+export type DocKey = 'nid_front' | 'nid_back';
+export type SignupDoc = { path: string; name: string };
 
 export type Subscription = {
   invoice: string;
@@ -16,12 +20,17 @@ export type Subscription = {
   limit: number | null;
   startsAt: string;
   endsAt: string;
+  /** Launch offer: the first months are free; it then renews at `renewPrice`. */
+  freeTrial?: boolean;
+  renewPrice?: number;
 };
 
 /** Prototype onboarding state `O` (prefilled with the prototype's demo merchant, like the design). */
 const initial = {
   step: 1 as 1 | 2 | 3 | 4 | 5,
   inDash: false,
+  /** Lower-cased email of the account this progress belongs to (null until the signup starts). */
+  owner: null as string | null,
   acct: {
     name: 'منى عادل',
     phone: '01012345678',
@@ -29,6 +38,8 @@ const initial = {
     pw: '',
     otpSent: false,
     verified: false,
+    /** Signed up, waiting for the email confirmation link. */
+    confirmSent: false,
     terms: false,
   },
   biz: {
@@ -41,10 +52,10 @@ const initial = {
     gov: 'الجيزة',
     area: 'الدقي',
     addr: '12 ش التحرير، الدقي',
-    payout: 'ip' as 'ip' | 'bank',
+    payout: 'ip' as 'ip' | 'wallet',
     acct: 'hakawy@instapay',
   },
-  docs: { nid: null, tax: null, cr: null } as Record<DocKey, string | null>,
+  docs: { nid_front: null, nid_back: null } as Record<DocKey, SignupDoc | null>,
   need: 20,
   pkg: 'm-starter',
   pkgChosen: false,
@@ -52,7 +63,7 @@ const initial = {
   promo: '',
   merchant: null as { id: string; fee: number } | null,
   sub: null as Subscription | null,
-  fp: { name: '', price: '', sellerPrice: '', old: '', stock: '', desc: '', photos: 0 },
+  fp: EMPTY_DRAFT as ProductDraft,
   submission: null as Submission | null,
   review: null as ReviewStatus | null,
   /** Prototype "جرّب كتاجر (محاكاة)": another merchant's dashboard; null = the merchant registered here. */
@@ -86,14 +97,8 @@ type Actions = {
   setAcct: (patch: Partial<Acct>) => void;
   setBiz: (patch: Partial<Biz>) => void;
   setFp: (patch: Partial<FirstProduct>) => void;
-  toggleDoc: (k: DocKey) => void;
+  setDoc: (k: DocKey, doc: SignupDoc | null) => void;
   reset: () => void;
-};
-
-const DOC_FILES: Record<DocKey, string> = {
-  nid: 'national-id.jpg',
-  tax: 'tax-card.pdf',
-  cr: 'commercial-register.pdf',
 };
 
 export const useOnboarding = create<OnboardingState & Actions>()(
@@ -104,19 +109,35 @@ export const useOnboarding = create<OnboardingState & Actions>()(
       setAcct: (patch) => set((s) => ({ acct: { ...s.acct, ...patch } })),
       setBiz: (patch) => set((s) => ({ biz: { ...s.biz, ...patch } })),
       setFp: (patch) => set((s) => ({ fp: { ...s.fp, ...patch } })),
-      toggleDoc: (k) =>
-        set((s) => ({
-          docs: { ...s.docs, [k]: s.docs[k] ? null : DOC_FILES[k] },
-        })),
+      setDoc: (k, doc) => set((s) => ({ docs: { ...s.docs, [k]: doc } })),
       reset: () => set(initial),
     }),
     {
       name: 'bayya3een-merchant-onboarding',
       storage: createJSONStorage(() => localStorage),
+      // v1: the first product has a discount % and uploaded photo URLs instead of a seller price.
+      // v2: real signup documents (national ID front and back), payout by InstaPay or wallet.
+      // v3: progress belongs to one account (`owner`); older saved progress has no owner and is treated as foreign.
+      version: 3,
+      migrate: (persisted, version) => {
+        let s = persisted as OnboardingState;
+        if (version < 1) s = { ...s, fp: EMPTY_DRAFT };
+        if (version < 2) {
+          const bank = (s.biz.payout as string) === 'bank';
+          s = {
+            ...s,
+            docs: initial.docs,
+            biz: { ...s.biz, payout: bank ? 'ip' : s.biz.payout, acct: bank ? '' : s.biz.acct },
+          };
+        }
+        if (version < 3) s = { ...s, owner: null };
+        return s;
+      },
       skipHydration: true,
       partialize: (s): OnboardingState => ({
         step: s.step,
         inDash: s.inDash,
+        owner: s.owner,
         acct: { ...s.acct, pw: '' },
         biz: s.biz,
         docs: s.docs,
@@ -148,6 +169,29 @@ export function useOnboardingHydrated() {
 }
 
 if (typeof window !== 'undefined') void useOnboarding.persist.rehydrate();
+
+/**
+ * Make the saved progress belong to `email`. Progress saved for another account on this device (another merchant
+ * signed up or signed in here before) is cleared, so nobody sees or continues someone else's signup. What was
+ * typed in step 1 is kept.
+ */
+export function claimOnboarding(email: string | null | undefined) {
+  const e = (email ?? '').trim().toLowerCase();
+  if (!e) return;
+  const s = useOnboarding.getState();
+  if (s.owner === e) return;
+  const foreign = s.owner !== null || !!s.merchant || !!s.sub || !!s.submission || s.acct.verified;
+  if (foreign) {
+    const keepAcct = s.acct.email.trim().toLowerCase() === e;
+    useOnboarding.setState({
+      ...initial,
+      owner: e,
+      acct: keepAcct ? { ...s.acct, verified: false, otpSent: false, confirmSent: false } : initial.acct,
+    });
+    return;
+  }
+  s.set({ owner: e });
+}
 
 /** Published = the product is approved and the merchant account is verified. */
 export function isPublished(r: ReviewStatus | null) {

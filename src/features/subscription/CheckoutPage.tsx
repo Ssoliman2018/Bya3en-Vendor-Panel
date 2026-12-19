@@ -8,6 +8,7 @@ import { type CheckoutIntent, useMerchant } from '@/features/dashboard/MerchantF
 import { checkPromo, errorMessage, type PromoCheck } from '@/features/onboarding/api';
 import { PAY_METHODS, type PayMethod } from '@/features/onboarding/constants';
 import { DateLong } from '@/features/onboarding/parts';
+import { useLaunchOffer } from '@/features/onboarding/useLaunchOffer';
 import { fmt, parseDay } from '@/lib/format';
 
 const WALLET: Partial<Record<PayMethod, string>> = {
@@ -15,7 +16,7 @@ const WALLET: Partial<Record<PayMethod, string>> = {
   ip: 'merchant@instapay',
 };
 
-type Done = { invoice: string; packageName: string; endsAt: string };
+type Done = { invoice: string; packageName: string; endsAt: string; amount: number };
 
 function Checkout({ intent }: { intent: CheckoutIntent }) {
   const { dash, merchantId, go, refresh, toast } = useMerchant();
@@ -25,6 +26,7 @@ function Checkout({ intent }: { intent: CheckoutIntent }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<Done | null>(null);
+  const offer = useLaunchOffer();
 
   const { mode } = intent;
   const s = dash.subscription;
@@ -74,7 +76,9 @@ function Checkout({ intent }: { intent: CheckoutIntent }) {
           {done.packageName} · لحد <DateLong date={parseDay(done.endsAt)} /> · فاتورة{' '}
           <span className="num">{done.invoice}</span>
         </p>
-        <div className="note mt">دفع تجريبي · مفيش فلوس حقيقية اتحركت.</div>
+        <div className="note mt">
+          {done.amount === 0 ? 'ببلاش · عرض الإطلاق، مفيش فلوس اتدفعت.' : 'دفع تجريبي · مفيش فلوس حقيقية اتحركت.'}
+        </div>
         <div className="row mt" style={{ justifyContent: 'center', gap: 8 }}>
           <button type="button" className="wb p" onClick={() => go('products')}>
             <Icon name="box" />
@@ -87,9 +91,13 @@ function Checkout({ intent }: { intent: CheckoutIntent }) {
       </div>
     );
 
+  // Launch offer: a first subscription is free for the first merchants; an upgrade inside the free period stays free.
+  const freeNew = mode === 'new' && !s && Boolean(offer?.open);
+  const freeUpgrade = mode === 'upgrade' && !!s && !!offer?.myTrialEnds && s.endsAt <= offer.myTrialEnds;
+  const free = freeNew || freeUpgrade;
   const base = mode === 'upgrade' ? prorate(dash, p) : p.price;
   const disc = promo?.ok && mode !== 'upgrade' ? Math.round((base * promo.pct) / 100) : 0;
-  const total = base - disc;
+  const total = free ? 0 : base - disc;
 
   const apply = async () => {
     const c = code.trim();
@@ -105,10 +113,10 @@ function Checkout({ intent }: { intent: CheckoutIntent }) {
     setBusy(true);
     setError(null);
     try {
-      const r = await checkout(merchantId, p.id, mode, method, promo?.ok ? promo.code : null);
+      const r = await checkout(merchantId, p.id, mode, method, promo?.ok ? promo.code : null, freeNew);
       await refresh();
       setDone(r);
-      toast('الدفع التجريبي تم');
+      toast(r.amount === 0 ? 'تم ببلاش · عرض الإطلاق' : 'الدفع التجريبي تم');
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -119,61 +127,88 @@ function Checkout({ intent }: { intent: CheckoutIntent }) {
   return (
     <div className="g g3">
       <div className="wc span2">
-        <h3>{mode === 'upgrade' ? 'ترقية الباقة' : mode === 'renew' ? 'تجديد الاشتراك' : 'دفع الاشتراك'}</h3>
-        <p className="cap">دفع تجريبي · مفيش بوابة دفع حقيقية</p>
-        <div className="fl mt">
-          <label>طريقة الدفع</label>
-          <div className="pmeth">
-            {(Object.entries(PAY_METHODS) as [PayMethod, [string, string, string]][]).map(([k, [l, bg, t]]) => (
-              <button key={k} type="button" className={method === k ? 'on' : ''} onClick={() => setMethod(k)}>
-                <i style={{ background: bg }}>{t}</i>
-                {l}
-              </button>
-            ))}
+        <h3>
+          {mode === 'upgrade'
+            ? 'ترقية الباقة'
+            : mode === 'renew'
+              ? 'تجديد الاشتراك'
+              : freeNew
+                ? 'تفعيل الاشتراك'
+                : 'دفع الاشتراك'}
+        </h3>
+        {free && offer ? (
+          <div className="note ok mt">
+            {freeNew ? (
+              <>
+                <b>عرض الإطلاق:</b> إنت من أول {offer.total} تاجر، فأول {offer.months} شهور عليك ببلاش. بعد كده
+                بيتجدد بـ <span className="num">{fmt(p.price)}</span> EGP كل {p.days} يوم.
+              </>
+            ) : (
+              <>
+                <b>عرض الإطلاق:</b> الترقية ببلاش طول فترة العرض. بعدها التجديد بسعر {p.name}.
+              </>
+            )}
           </div>
-        </div>
-        {method === 'card' ? (
-          <div className="fgrid">
-            <div className="fl">
-              <label>رقم الكارت</label>
-              <input className="ltr" value="4242 4242 4242 4242" disabled />
-            </div>
-            <div className="fl">
-              <label>الانتهاء · CVV</label>
-              <input className="ltr" value="12/28 · •••" disabled />
-            </div>
-          </div>
-        ) : method === 'fawry' ? (
-          <div className="note">هيطلعلك كود فوري تدفع بيه من أي منفذ خلال 48 ساعة (تجريبي).</div>
         ) : (
-          <div className="fl">
-            <label>رقم المحفظة / عنوان الدفع</label>
-            <input className="ltr" value={WALLET[method]} disabled />
-          </div>
+          <p className="cap">دفع تجريبي · مفيش بوابة دفع حقيقية</p>
         )}
-        {mode !== 'upgrade' ? (
-          <div className="fl">
-            <label htmlFor="mpromo">كود خصم</label>
-            <div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
-              <input
-                id="mpromo"
-                className="ltr"
-                value={code}
-                placeholder="WHITEFRI"
-                style={{ flex: 1 }}
-                onChange={(e) => setCode(e.target.value)}
-              />
-              <button type="button" className="wb s" onClick={apply}>
-                طبّق
-              </button>
+        {free ? null : (
+          <>
+            <div className="fl mt">
+              <label>طريقة الدفع</label>
+              <div className="pmeth">
+                {(Object.entries(PAY_METHODS) as [PayMethod, [string, string, string]][]).map(([k, [l, bg, t]]) => (
+                  <button key={k} type="button" className={method === k ? 'on' : ''} onClick={() => setMethod(k)}>
+                    <i style={{ background: bg }}>{t}</i>
+                    {l}
+                  </button>
+                ))}
+              </div>
             </div>
-            {promo ? (
-              <div className={`h ${promo.ok ? '' : 'err'}`}>
-                {promo.ok ? `خصم ${promo.pct}% · ${promo.label}` : promo.why}
+            {method === 'card' ? (
+              <div className="fgrid">
+                <div className="fl">
+                  <label>رقم الكارت</label>
+                  <input className="ltr" value="4242 4242 4242 4242" disabled />
+                </div>
+                <div className="fl">
+                  <label>الانتهاء · CVV</label>
+                  <input className="ltr" value="12/28 · •••" disabled />
+                </div>
+              </div>
+            ) : method === 'fawry' ? (
+              <div className="note">هيطلعلك كود فوري تدفع بيه من أي منفذ خلال 48 ساعة (تجريبي).</div>
+            ) : (
+              <div className="fl">
+                <label>رقم المحفظة / عنوان الدفع</label>
+                <input className="ltr" value={WALLET[method]} disabled />
+              </div>
+            )}
+            {mode !== 'upgrade' ? (
+              <div className="fl">
+                <label htmlFor="mpromo">كود خصم</label>
+                <div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
+                  <input
+                    id="mpromo"
+                    className="ltr"
+                    value={code}
+                    placeholder="WHITEFRI"
+                    style={{ flex: 1 }}
+                    onChange={(e) => setCode(e.target.value)}
+                  />
+                  <button type="button" className="wb s" onClick={apply}>
+                    طبّق
+                  </button>
+                </div>
+                {promo ? (
+                  <div className={`h ${promo.ok ? '' : 'err'}`}>
+                    {promo.ok ? `خصم ${promo.pct}% · ${promo.label}` : promo.why}
+                  </div>
+                ) : null}
               </div>
             ) : null}
-          </div>
-        ) : null}
+          </>
+        )}
         {error ? (
           <div className="note err" style={{ marginBottom: 10 }}>
             {error}
@@ -188,7 +223,12 @@ function Checkout({ intent }: { intent: CheckoutIntent }) {
           {busy ? (
             <>
               <span className="spin2" />
-              بيتم الدفع…
+              {free ? 'بيتفعّل…' : 'بيتم الدفع…'}
+            </>
+          ) : free ? (
+            <>
+              <Icon name="check" />
+              {freeNew ? 'فعّل اشتراكي ببلاش' : 'رقّي ببلاش'}
             </>
           ) : (
             <>
@@ -226,11 +266,17 @@ function Checkout({ intent }: { intent: CheckoutIntent }) {
                   </>
                 ) : (
                   <>
-                    الباقة (<span className="num">{p.days}</span> يوم)
+                    {freeNew && offer ? (
+                      <>أول {offer.months} شهور</>
+                    ) : (
+                      <>
+                        الباقة (<span className="num">{p.days}</span> يوم)
+                      </>
+                    )}
                   </>
                 )}
               </td>
-              <td>{fmt(base)}</td>
+              <td>{free ? 'ببلاش' : fmt(base)}</td>
             </tr>
             {disc && promo?.ok ? (
               <tr>
@@ -249,7 +295,9 @@ function Checkout({ intent }: { intent: CheckoutIntent }) {
             ? `الحد بيزيد فوراً لـ ${p.limit ?? '∞'} منتج. التجديد الجاي بسعر ${p.name}.`
             : mode === 'renew'
               ? `المدة الجديدة بتبدأ ${subState(dash) === 'expired' ? 'النهارده' : 'بعد ما الحالية تخلص'}.`
-              : 'الاشتراك بيبدأ أول ما الدفع يتم.'}
+              : freeNew
+                ? 'الاشتراك بيبدأ النهارده.'
+                : 'الاشتراك بيبدأ أول ما الدفع يتم.'}
         </p>
       </div>
     </div>

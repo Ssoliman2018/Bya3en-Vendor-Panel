@@ -63,7 +63,7 @@ export type MerchantPackage = {
   features: string[];
 };
 
-export type Category = { id: string; name: string };
+export type Category = { id: string; name: string; minDiscount: number; maxDiscount: number };
 
 export function recommendedPackage(need: number) {
   return need <= 25 ? 'm-starter' : need <= 100 ? 'm-business' : 'm-premium';
@@ -111,9 +111,12 @@ export function demoPhotos(cat: string): string[] {
 export const FIRST_PRODUCT_EXAMPLE = {
   name: 'شنطة كروشيه قطن يدوي - بيج',
   price: '450',
-  sellerPrice: '405',
+  discount: '10',
   old: '',
   stock: '12',
+  weight: '0.4',
+  length: '32',
+  width: '28',
+  height: '6',
   desc: 'شنطة كتف كروشيه شغل يدوي من خيط قطن مصري، مقاس 30×25 سم، مبطّنة من جوه وليها سوستة. متاحة بيج وأسود.',
-  photos: 3,
 };

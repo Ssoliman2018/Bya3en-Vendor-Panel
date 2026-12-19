@@ -10,7 +10,7 @@ import { PrototypeTag, useToast } from '@/components/ui';
 import type { Category, MerchantPackage } from '@/features/onboarding/constants';
 import { OnboardingSide, Stepper } from '@/features/onboarding/parts';
 import { StepAccount, StepActivated, StepBusiness, StepPackage, StepPayment } from '@/features/onboarding/Steps';
-import { useOnboarding, useOnboardingHydrated } from '@/features/onboarding/store';
+import { claimOnboarding, useOnboarding, useOnboardingHydrated } from '@/features/onboarding/store';
 import { getSession, signOutMerchant } from '@/lib/auth';
 
 /** Prototype `MONB.view()`: full-screen wizard for steps 1–5. */
@@ -19,6 +19,16 @@ export function Wizard({ packages, categories }: { packages: MerchantPackage[]; 
   const hydrated = useOnboardingHydrated();
   const state = useOnboarding();
   const [toastNode, toast] = useToast();
+
+  // Signed in as another account than the one this saved progress belongs to: start clean for this account.
+  // (Not while a new signup is waiting for its confirmation link: that account has no session yet.)
+  useEffect(() => {
+    if (!hydrated) return;
+    void getSession().then((session) => {
+      const { acct } = useOnboarding.getState();
+      if (session && !(acct.confirmSent && !acct.verified)) claimOnboarding(session.user.email);
+    });
+  }, [hydrated]);
 
   useEffect(() => {
     if (hydrated && state.inDash) router.replace('/dashboard');

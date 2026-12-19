@@ -11,43 +11,77 @@ export const PAY_KIND = {
   upgrade: 'ترقية',
 } as const;
 
-/** Prototype `pages.fees` (M14): marketplace fees per sale, weekly settlements, subscription payments. */
+const PAYOUT_METHOD = { ip: 'إنستاباي', wallet: 'محفظة موبايل', bank: 'حساب بنكي' } as const;
+
+/**
+ * Settlements from the ledger: what the merchant earns on delivered orders (price after their Bayya3een discount)
+ * becomes ready after the return window, is bundled every Saturday and transferred by Bayya3een with a reference.
+ */
 export function FeesPage() {
-  const { ready, dash } = useMerchant();
+  const { ready, dash, go } = useMerchant();
   if (!ready) return null;
   const bal = balance(dash);
+  const p = dash.payout;
   const L = dash.settlements;
-  const paid = L.filter((s) => s.status === 'paid').reduce((a, s) => a + s.net, 0);
 
   return (
     <>
       <div className="phead">
         <div>
-          <h2>الرسوم والتسويات</h2>
-          <p>رسوم السوق بتتخصم من كل بيعة. اشتراكك بيتدفع لوحده ومش بيتخصم من التسويات.</p>
+          <h2>التسويات والاشتراك</h2>
+          <p>
+            بياعين بتاخد الخصم اللي حددته على كل منتج بس. فلوس الطلب بتبقى جاهزة بعد ما مهلة المرتجعات (
+            <span className="num">{p.windowDays}</span> يوم من التسليم) تخلص، والتسويات بتتجهّز كل سبت وبتتحوّل على
+            حسابك. اشتراكك بيتدفع لوحده ومش بيتخصم من التسويات.
+          </p>
         </div>
       </div>
+      {p.held ? (
+        <div className="note err" style={{ marginBottom: 12 }}>
+          <b>تسوياتك متوقفة</b> لأن المستندات ناقصة والمهلة خلصت. فلوسك محفوظة، وهتتحوّل أول ما تكمّل المستندات.{' '}
+          <button type="button" className="wb s" onClick={() => go('documents')}>
+            مستنداتي
+          </button>
+        </div>
+      ) : null}
       <div className="g g4">
         <Kpi
           hero
-          k="مستحق في التسوية الجاية"
-          v={<Egp n={bal.due + bal.open} />}
-          d="كل يوم أحد"
+          k="جاهز للتسوية الجاية"
+          v={<Egp n={bal.open} />}
+          d="بتتجهّز كل سبت"
           icon="wallet"
           bg="rgba(255,255,255,.12)"
           fg="#fff"
         />
-        <Kpi k="طلبات لسه ماتسلّمتش" v={<Egp n={bal.pend} />} icon="truck" bg="#FFF1DC" fg="#8A4B00" />
+        <Kpi k="مستني التحويل" v={<Egp n={bal.due} />} d="تسويات اتجهّزت" icon="clock" bg="#FFF1DC" fg="#8A4B00" />
         <Kpi
-          k="رسوم السوق"
-          v={<span className="num">{dash.merchant.fee}%</span>}
-          d="اتفاقيتك مع بياعين"
-          icon="percent"
+          k="في مهلة المرتجعات"
+          v={<Egp n={bal.waiting} />}
+          d={
+            <>
+              + <span className="num">{fmt(bal.pend)}</span> لطلبات لسه ماتسلّمتش
+            </>
+          }
+          icon="truck"
           bg="#E0F4FA"
           fg="#0A6F8F"
         />
-        <Kpi k="فلوس اتحوّلت لك" v={<Egp n={paid} />} d="آخر 5 أسابيع" icon="check" bg="#E2F6EA" fg="#0A6B37" />
+        <Kpi k="اتحوّل لك" v={<Egp n={p.paid} />} icon="check" bg="#E2F6EA" fg="#0A6B37" />
       </div>
+      <p className="cap mt">
+        {p.method && p.account ? (
+          <>
+            التسويات بتتحوّل على {PAYOUT_METHOD[p.method]}{' '}
+            <bdi className="num" dir="ltr">
+              {p.account}
+            </bdi>
+            . لو عايز تغيّره كلّم الدعم.
+          </>
+        ) : (
+          'لسه مفيش حساب استلام للتسويات. كلّم الدعم يضيفه عشان تقدر تستلم فلوسك.'
+        )}
+      </p>
 
       <h3
         style={{
@@ -61,7 +95,15 @@ export function FeesPage() {
         rowKey={(s) => s.code}
         empty="لسه مفيش تسويات"
         cols={[
-          { t: 'التسوية', f: (s) => <span className="num">{s.code}</span> },
+          {
+            t: 'التسوية',
+            f: (s) => (
+              <>
+                <span className="num">{s.code}</span>
+                {s.legacy ? <div className="mut" style={{ fontSize: 11 }}>بيانات تجريبية</div> : null}
+              </>
+            ),
+          },
           {
             t: 'الفترة',
             f: (s) => (
@@ -76,8 +118,8 @@ export function FeesPage() {
               </>
             ),
           },
-          { t: 'المبيعات', n: true, f: (s) => fmt(s.gross) },
-          { t: 'رسوم السوق', n: true, f: (s) => '−' + fmt(s.fee) },
+          { t: 'مبيعات العملاء', n: true, f: (s) => fmt(s.gross) },
+          { t: 'خصم بياعين', n: true, f: (s) => '−' + fmt(s.fee) },
           {
             t: 'مرتجعات',
             n: true,
@@ -85,12 +127,23 @@ export function FeesPage() {
           },
           { t: 'الصافي', n: true, f: (s) => <b>{fmt(s.net)}</b> },
           {
+            t: 'رقم التحويل',
+            f: (s) =>
+              s.reference ? (
+                <span className="num" dir="ltr">
+                  {s.reference}
+                </span>
+              ) : (
+                '—'
+              ),
+          },
+          {
             t: 'الحالة',
             f: (s) =>
               s.status === 'paid' ? (
                 <Pill text="اتحوّل" color="green" icon="check" />
               ) : (
-                <Pill text="مستحق" color="amber" icon="clock" />
+                <Pill text="مستني التحويل" color="amber" icon="clock" />
               ),
           },
         ]}

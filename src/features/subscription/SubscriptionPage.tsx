@@ -20,6 +20,7 @@ import { PAY_KIND } from '@/features/finance/FeesPage';
 import { errorMessage } from '@/features/onboarding/api';
 import { PAY_METHODS } from '@/features/onboarding/constants';
 import { DateLong } from '@/features/onboarding/parts';
+import { useLaunchOffer } from '@/features/onboarding/useLaunchOffer';
 import { dShort, fmt, parseDay } from '@/lib/format';
 
 const POLICY_LABEL = (d: Dash) =>
@@ -62,7 +63,7 @@ function Invoice({ dash, invoice }: { dash: Dash; invoice: string }) {
           باقة {p.pkg} · {PAY_KIND[p.kind]}
         </dd>
         <dt>الطريقة</dt>
-        <dd>{PAY_METHODS[p.method]?.[0] ?? p.method}</dd>
+        <dd>{p.method === 'launch_offer' ? 'عرض الإطلاق (ببلاش)' : (PAY_METHODS[p.method]?.[0] ?? p.method)}</dd>
         <dt>المبلغ</dt>
         <dd>
           <Egp n={p.amount} />
@@ -79,6 +80,7 @@ function Invoice({ dash, invoice }: { dash: Dash; invoice: string }) {
 export function SubscriptionPage() {
   const { ready, dash, own, merchantId, refresh, toast, modal, startCheckout, renewNow } = useMerchant();
   const [busy, setBusy] = useState(false);
+  const offer = useLaunchOffer();
   if (!ready) return null;
   const m = dash.merchant;
   const s = dash.subscription;
@@ -321,6 +323,13 @@ export function SubscriptionPage() {
             </div>
             <div className="note mt">السياسة الحالية: {POLICY_LABEL(dash)}. مفيش حاجة بتتمسح.</div>
           </div>
+        </div>
+      ) : null}
+
+      {!s && offer?.open ? (
+        <div className="note ok mt">
+          <b>عرض الإطلاق: أول {offer.months} شهور ببلاش</b> لأول {offer.total} تاجر، على أي باقة تختارها. فاضل{' '}
+          <b className="num">{offer.left}</b> مكان.
         </div>
       ) : null}
 

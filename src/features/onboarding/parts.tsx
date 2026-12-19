@@ -52,8 +52,16 @@ export function VerifCard({ state }: { state: OnboardingState }) {
   const active = status === 'active';
   const refused = status === 'rejected' || status === 'suspended';
   const rows: Row[] = [
-    ['رقم الموبايل', state.acct.verified ? ['اتأكّد بكود', 'green', 'check'] : ['مستني الكود', 'gray', 'clock']],
-    ['البريد الإلكتروني', state.acct.verified ? ['لينك التأكيد اتبعت', 'amber', 'clock'] : ['—', 'gray', undefined]],
+    // Phone verification by SMS comes later (phase 2): for now the number is only saved for contact.
+    ['رقم الموبايل', state.acct.phone ? ['اتسجّل · التأكيد بـ SMS قريب', 'gray', undefined] : ['—', 'gray', undefined]],
+    [
+      'البريد الإلكتروني',
+      state.acct.verified
+        ? ['اتأكّد', 'green', 'check']
+        : state.acct.confirmSent
+          ? ['لينك التأكيد اتبعت', 'amber', 'clock']
+          : ['—', 'gray', undefined],
+    ],
     [
       'مستندات النشاط',
       !registered
@@ -107,7 +115,7 @@ export function OnboardingSide({ state }: { state: OnboardingState }) {
     ['users', 'عملاء في كل المحافظات'],
     ['link', 'بيّاعين بيروّجوا منتجاتك بلينكات'],
     ['wallet', 'تسوية أسبوعية لحسابك'],
-    ['truck', 'شحن وتحصيل عند الاستلام من خلالنا'],
+    ['truck', 'الشحن علينا، والعميل بيدفع مقدّم قبل الشحن'],
   ];
   return (
     <aside className="onbside">

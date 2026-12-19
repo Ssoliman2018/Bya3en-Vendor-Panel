@@ -13,6 +13,7 @@ export type DashProduct = {
   categoryName: string | null;
   price: number;
   sellerPrice: number | null;
+  discount: number | null;
   old: number | null;
   stock: number;
   rate: number | null;
@@ -31,9 +32,20 @@ export type DashItem = {
   date: string;
   productId: string | null;
   name: string;
+  options: string | null;
   qty: number;
+  /** What the customer paid per piece. */
   price: number;
+  /** What the merchant gets per piece: price after the merchant's Bayya3een discount. */
+  sellerPrice: number;
+  returnedQty: number;
   status: ItemStatus;
+  orderStatus: ItemStatus;
+  paidAt: string | null;
+  shippedAt: string | null;
+  deliveredAt: string | null;
+  courier: string | null;
+  tracking: string | null;
   customer: string;
   gov: string;
   /** Other sellers in the same order (prototype "طلب مشترك"). */
@@ -91,7 +103,7 @@ export type Dash = {
   };
   subscription: DashSubscription | null;
   packages: DashPackage[];
-  categories: { id: string; name: string }[];
+  categories: { id: string; name: string; minDiscount: number; maxDiscount: number }[];
   products: DashProduct[];
   items: DashItem[];
   settlements: {
@@ -103,13 +115,29 @@ export type Dash = {
     net: number;
     status: 'due' | 'paid';
     settledAt: string | null;
+    /** Transfer reference once paid. */
+    reference: string | null;
+    /** Prototype demo settlement (not in the ledger). */
+    legacy: boolean;
   }[];
+  /** From the ledger: ready = next settlement, waiting = still in the return window, due = prepared, not paid. */
+  payout: {
+    ready: number;
+    waiting: number;
+    due: number;
+    paid: number;
+    held: boolean;
+    windowDays: number;
+    method: 'ip' | 'wallet' | 'bank' | null;
+    account: string | null;
+  };
   payments: {
     invoice: string;
     pkg: string;
     kind: 'new' | 'renewal' | 'upgrade';
     amount: number;
-    method: PayMethod;
+    /** `launch_offer`: free first subscription (launch offer), not a real method. */
+    method: PayMethod | 'launch_offer';
     status: 'paid' | 'refunded';
     date: string;
   }[];
@@ -141,14 +169,25 @@ function normalise(d: Dash): Dash {
         }
       : null,
     packages: d.packages.map((p) => ({ ...p, price: Number(p.price) })),
+    categories: d.categories.map((c) => ({
+      ...c,
+      minDiscount: Number(c.minDiscount),
+      maxDiscount: Number(c.maxDiscount),
+    })),
     products: d.products.map((p) => ({
       ...p,
       price: Number(p.price),
       sellerPrice: num(p.sellerPrice),
+      discount: num(p.discount),
       old: num(p.old),
       rate: num(p.rate),
     })),
-    items: d.items.map((i) => ({ ...i, price: Number(i.price) })),
+    items: d.items.map((i) => ({
+      ...i,
+      price: Number(i.price),
+      sellerPrice: Number(i.sellerPrice),
+      returnedQty: Number(i.returnedQty ?? 0),
+    })),
     settlements: d.settlements.map((s) => ({
       ...s,
       gross: Number(s.gross),
@@ -157,6 +196,15 @@ function normalise(d: Dash): Dash {
       net: Number(s.net),
     })),
     payments: d.payments.map((p) => ({ ...p, amount: Number(p.amount) })),
+    payout: {
+      ...d.payout,
+      ready: Number(d.payout?.ready ?? 0),
+      waiting: Number(d.payout?.waiting ?? 0),
+      due: Number(d.payout?.due ?? 0),
+      paid: Number(d.payout?.paid ?? 0),
+      held: Boolean(d.payout?.held),
+      windowDays: Number(d.payout?.windowDays ?? 14),
+    },
   };
 }
 
@@ -191,13 +239,13 @@ export async function fetchAccounts(): Promise<Account[]> {
 export async function updateProduct(
   merchantId: string,
   productId: string,
-  patch: { price?: number; sellerPrice?: number; stock?: number; paused?: boolean },
+  patch: { price?: number; discount?: number; stock?: number; paused?: boolean },
 ) {
   const { error } = await getSupabaseBrowser().rpc('merchant_update_product', {
     p_merchant: merchantId,
     p_product: productId,
     p_price: patch.price ?? null,
-    p_seller_price: patch.sellerPrice ?? null,
+    p_discount_pct: patch.discount ?? null,
     p_stock: patch.stock ?? null,
     p_paused: patch.paused ?? null,
   });
@@ -221,6 +269,7 @@ export async function checkout(
   mode: CheckoutMode,
   method: PayMethod,
   promo: string | null,
+  expectFree = false,
 ) {
   const { data, error } = await getSupabaseBrowser().rpc('merchant_checkout', {
     p_merchant: merchantId,
@@ -228,6 +277,7 @@ export async function checkout(
     p_mode: mode,
     p_method: method,
     p_promo: promo,
+    p_expect_free: expectFree,
   });
   if (error) throw error;
   const r = (
@@ -263,9 +313,9 @@ export async function subscriptionAction(merchantId: string, action: SubAction, 
 // ---------------------------------------------------------------------------------------------------------------
 
 export const ITEM_ST: Record<ItemStatus, string> = {
-  new: 'جديد',
-  confirmed: 'مؤكّد',
-  processing: 'بيتجهّز',
+  new: 'مستني الدفع',
+  confirmed: 'محتاج تجهيز',
+  processing: 'جاهز للشحن',
   shipped: 'اتشحن',
   delivered: 'اتسلّم',
   cancelled: 'ملغي',
@@ -284,15 +334,16 @@ export const ITEM_COLOR: Record<ItemStatus, PillColor> = {
   refunded: 'red',
 };
 
-/** The merchant's next step for an item; delivery is confirmed by the courier. */
+/**
+ * The merchant's one step: pack the item for the courier. Payment is confirmed by Bayya3een before the merchant
+ * sees the order; shipping (waybill) and delivery are recorded by the team.
+ */
 export const NEXT_STEP: Partial<Record<ItemStatus, [ItemStatus, string]>> = {
-  new: ['confirmed', 'أكّد'],
-  confirmed: ['processing', 'ابدأ التجهيز'],
-  processing: ['shipped', 'اتشحن'],
+  confirmed: ['processing', 'جهّزته · جاهز للشحن'],
 };
 
 export const OPEN: ItemStatus[] = ['new', 'confirmed', 'processing', 'shipped'];
-export const TODO: ItemStatus[] = ['new', 'confirmed', 'processing'];
+export const TODO: ItemStatus[] = ['confirmed'];
 export const ISSUES: ItemStatus[] = ['cancelled', 'returned', 'refunded'];
 
 export const todayOf = (d: Dash) => parseDay(d.today);
@@ -363,17 +414,28 @@ export function prorate(d: Dash, pkg: DashPackage) {
   return Math.max(0, Math.round(((pkg.price - s.price) * Math.max(0, daysLeft(d))) / s.days));
 }
 
-export const lineNet = (d: Dash, i: DashItem) => Math.round(i.price * i.qty * (1 - d.merchant.fee / 100));
+/** What the merchant gets for a line: seller price × pieces not returned. */
+export const lineNet = (_d: Dash, i: DashItem) => Math.round(i.sellerPrice * Math.max(0, i.qty - i.returnedQty) * 100) / 100;
 
-/** Prototype `F.merchantBalance`. */
+/**
+ * The merchant's money, from the ledger: `due` prepared and waiting for the transfer, `open` ready for the next
+ * Saturday settlement, `waiting` delivered but still in the return window, `pend` orders not delivered yet.
+ */
 export function balance(d: Dash) {
-  const today = todayOf(d);
-  const due = d.settlements.filter((s) => s.status === 'due').reduce((a, s) => a + s.net, 0);
-  const open = d.items
-    .filter((i) => i.status === 'delivered' && daysBetween(new Date(i.date), today) < 7)
-    .reduce((a, i) => a + lineNet(d, i), 0);
+  const { due, ready: open, waiting } = d.payout;
   const pend = d.items.filter((i) => OPEN.includes(i.status)).reduce((a, i) => a + lineNet(d, i), 0);
-  return { due, open, pend, total: due + open };
+  return { due, open, waiting, pend, total: due + open };
+}
+
+/** The Bayya3een discount range across the merchant's published products, e.g. "10%" or "8–12.5%". */
+export function discountRange(d: Dash) {
+  const ds = live(d)
+    .map((p) => p.discount)
+    .filter((x): x is number => typeof x === 'number' && !Number.isNaN(x));
+  if (!ds.length) return '—';
+  const lo = Math.min(...ds);
+  const hi = Math.max(...ds);
+  return lo === hi ? `${lo}%` : `${lo}–${hi}%`;
 }
 
 /** Items in the last 21 days that count as sales. */

@@ -16,6 +16,7 @@ import {
 } from '@/features/dashboard/data';
 import { useMerchant } from '@/features/dashboard/MerchantFrame';
 import { errorMessage } from '@/features/onboarding/api';
+import { decimalInput, discountHint, merchantGets } from '@/lib/commission';
 import { dShort, fmt } from '@/lib/format';
 
 function SubmissionStatus({ p }: { p: DashProduct }) {
@@ -38,12 +39,14 @@ function CellInput({
   label,
   max,
   disabled,
+  decimal = false,
   onCommit,
 }: {
   value: number;
   label: string;
   max: number;
   disabled: boolean;
+  decimal?: boolean;
   onCommit: (v: number) => Promise<boolean>;
 }) {
   const [draft, setDraft] = useState(String(value));
@@ -56,10 +59,10 @@ function CellInput({
     <input
       className="cell"
       value={draft}
-      inputMode="numeric"
+      inputMode={decimal ? 'decimal' : 'numeric'}
       aria-label={label}
       disabled={disabled}
-      onChange={(e) => setDraft(e.target.value.replace(/\D/g, ''))}
+      onChange={(e) => setDraft(decimal ? decimalInput(e.target.value) : e.target.value.replace(/\D/g, ''))}
       onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
       onBlur={async () => {
         const v = Number(draft);
@@ -214,30 +217,33 @@ export function ProductsPage() {
                 label="سعر العميل"
                 max={10_000_000}
                 disabled={!priceOk}
-                onCommit={(v) =>
-                  save(
-                    p,
-                    { price: Math.max(1, v), sellerPrice: p.sellerPrice ?? undefined },
-                    'اتحدّث سعر العميل · ظاهر للعملاء على طول',
-                  )
-                }
+                onCommit={(v) => save(p, { price: Math.max(1, v) }, 'اتحدّث السعر · ظاهر للعملاء على طول')}
               />
             ),
           },
           {
-            t: 'سعر البيّاع',
+            t: 'خصم بياعين %',
             n: true,
-            f: (p) => (
-              <CellInput
-                value={p.sellerPrice ?? 0}
-                label="سعر البيّاع"
-                max={10_000_000}
-                disabled={!priceOk || p.sellerPrice == null}
-                onCommit={(v) =>
-                  save(p, { sellerPrice: Math.max(1, v), price: p.price }, 'اتحدّث سعر البيّاع · العمولة اتعدّلت')
-                }
-              />
-            ),
+            f: (p) => {
+              const c = dash.categories.find((x) => x.id === p.category);
+              return (
+                <CellInput
+                  value={p.discount ?? 0}
+                  label="خصم بياعين"
+                  max={90}
+                  decimal
+                  disabled={!priceOk || p.discount == null}
+                  onCommit={async (v) => {
+                    const hint = discountHint(v, c ? { min: c.minDiscount, max: c.maxDiscount } : null);
+                    if (hint) {
+                      toast(hint);
+                      return false;
+                    }
+                    return save(p, { discount: v }, 'اتحدّث الخصم · ساري على الطلبات الجديدة');
+                  }}
+                />
+              );
+            },
           },
           {
             t: 'المخزون',
@@ -255,14 +261,9 @@ export function ProductsPage() {
             ),
           },
           {
-            t: 'عمولة البيّاع',
+            t: 'هتاخد في القطعة',
             n: true,
-            f: (p) =>
-              p.rate == null
-                ? '—'
-                : `${p.rate}%${
-                    p.sellerPrice != null ? ` · ${fmt(Math.max(0, p.price - p.sellerPrice))} EGP` : ''
-                  }`,
+            f: (p) => (p.discount == null ? '—' : `${fmt(merchantGets(p.price, p.discount))} EGP`),
           },
           {
             t: 'متاح للبيع',
@@ -294,8 +295,8 @@ export function ProductsPage() {
         ]}
       />
       <p className="cap mt">
-        عمولة البيّاع = فرق سعر العميل عن سعر البيّاع (من 2.5% لـ 15%). رسوم بياعين على بيعتك:{' '}
-        <b className="num">{dash.merchant.fee}%</b>.
+        بتاخد سعر البيع ناقص خصم بياعين، ومفيش رسوم تانية على بيعتك. الخصم لازم يفضل جوه حدود القسم، والتعديل
+        بيسري على الطلبات الجديدة بس.
       </p>
     </>
   );

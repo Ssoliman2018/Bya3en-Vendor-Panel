@@ -16,7 +16,12 @@ import {
 } from '@/features/dashboard/data';
 import { MerchantShell, type MerchantPage } from '@/features/dashboard/MerchantShell';
 import { fetchReviewStatus } from '@/features/onboarding/api';
-import { type OnboardingState, useOnboarding, useOnboardingHydrated } from '@/features/onboarding/store';
+import {
+  claimOnboarding,
+  type OnboardingState,
+  useOnboarding,
+  useOnboardingHydrated,
+} from '@/features/onboarding/store';
 import { fetchCurrentMerchantId, getSession, signOutMerchant } from '@/lib/auth';
 import { dShort, parseDay } from '@/lib/format';
 
@@ -26,6 +31,7 @@ const ROUTES: Record<MerchantPage, string> = {
   orders: '/dashboard/orders',
   reports: '/dashboard/reports',
   fees: '/dashboard/fees',
+  documents: '/dashboard/documents',
   sub: '/dashboard/subscription',
   checkout: '/dashboard/checkout',
   first: '/dashboard/first-product',
@@ -184,6 +190,7 @@ export function MerchantFrame({ children }: { children: React.ReactNode }) {
         router.replace('/login');
         return;
       }
+      claimOnboarding(session.user.email);
       try {
         const id = await fetchCurrentMerchantId();
         if (cancelled) return;
@@ -298,6 +305,8 @@ export function MerchantFrame({ children }: { children: React.ReactNode }) {
   const signOut = useCallback(async () => {
     useOnboarding.getState().reset();
     await signOutMerchant();
+    // Again after the sign-out: a dashboard refresh may have written this merchant back meanwhile.
+    useOnboarding.getState().reset();
     router.replace('/login');
   }, [router]);
 
